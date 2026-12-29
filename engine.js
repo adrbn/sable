@@ -125,8 +125,8 @@ export function findHook(an, len) {
 
 const M = 16;
 const cosTable = new Map();
-function cosines(g, pad) {
-  const key = g + ':' + pad;
+function cosines(g, pad, M) {
+  const key = g + ':' + pad + ':' + M;
   if (!cosTable.has(key)) {
     const t = new Float64Array(g * M);
     for (let i = 0; i < g; i++) for (let m = 0; m < M; m++) t[i * M + m] = Math.cos(m * Math.PI * (-pad + ((1 + 2 * pad) * i) / (g - 1)));
@@ -146,7 +146,8 @@ export function driveOf(peaks, symmetry) {
  * Plaque carrée libre : modes cos(mπx)cos(nπy), f ∝ m²+n², réponse amortie. Chaque note réveille les modes proches de sa hauteur.
  * `most` : nombre maximal de lignes sur la largeur.
  */
-function vibration(peaks, { detail = 1, tilt = 0, symmetry = 'centre', voices = 3 }, g, pad, most = 99) {
+function vibration(peaks, { detail = 1, tilt = 0, symmetry = 'centre', voices = 3, plaque }, g, pad, most = 99) {
+  if (plaque === 'fidele') return steel(loudest(peaks, tilt), g, pad);
   const kind = driveOf(peaks, symmetry), top = peaks.map(([hz, a]) => [hz, a * (hz / 400) ** tilt]).sort((a, b) => b[1] - a[1]).slice(0, voices);
   const max = top[0]?.[1] || 1, A = new Float64Array(M * M);
   let odd = -1; // en étoile, une seule parité pour toutes les notes : c'est ce qui garde les huit axes
@@ -167,10 +168,36 @@ function vibration(peaks, { detail = 1, tilt = 0, symmetry = 'centre', voices = 
     const w = ((a / max) ** 0.5 * [1, 0.34, 0.22, 0.12, 0.1, 0.1][Math.min(5, voice)]) / Math.sqrt(n2 || 1);
     for (let i = 0; i < c.length; i++) A[i] += c[i] * w;
   });
-  const C = cosines(g, pad), rows = new Float64Array(g * M), u = new Float32Array(g * g);
+  return surface(A, M, g, pad);
+}
+
+/** Somme des modes A[m·M+n] cos(mπx) cos(nπy) sur la grille. */
+function surface(A, M, g, pad) {
+  const C = cosines(g, pad, M), rows = new Float64Array(g * M), u = new Float32Array(g * g);
   for (let j = 0; j < g; j++) for (let m = 0; m < M; m++) { let s = 0; for (let n = 0; n < M; n++) s += A[m * M + n] * C[j * M + n]; rows[j * M + m] = s; }
   for (let j = 0; j < g; j++) for (let i = 0; i < g; i++) { let s = 0; for (let m = 0; m < M; m++) s += rows[j * M + m] * C[i * M + m]; u[j * g + i] = s; }
   return u;
+}
+
+/** La note que joue une forme : la plus forte de l'instant, en Hz. */
+export const loudest = (peaks, tilt = 0) => peaks.reduce((b, [hz, a]) => (a * (hz / 400) ** tilt > b[1] ? [hz, a * (hz / 400) ** tilt] : b), [440, 0])[0];
+
+/**
+ * Plaque fidèle : acier de 40 cm de côté et 1 mm d'épaisseur, bords libres, poussée en son centre par une seule note.
+ * Réponse forcée : chaque mode pèse 1 / (f_mn² − f² + iηf_mn²), avec f_mn = STEEL (m² + n²). Au centre, seuls les m et n pairs bougent.
+ * ponytail: modes en cosinus, l'approximation courante ; une plaque à bords vraiment libres décale un peu les fréquences.
+ */
+const STEEL = 15, LOSS = 0.02, WIDE = 24;
+function steel(hz, g, pad) {
+  const re = new Float64Array(WIDE * WIDE), im = new Float64Array(WIDE * WIDE);
+  let a = 0, b = 0;
+  for (let m = 0; m < WIDE; m += 2) for (let n = 0; n < WIDE; n += 2) {
+    const f = STEEL * (m * m + n * n), d = f * f - hz * hz, l = LOSS * f * f, q = ((m ? 2 : 1) * (n ? 2 : 1) * ((m + n) % 4 ? -1 : 1)) / (d * d + l * l), o = m * WIDE + n;
+    re[o] = d * q; im[o] = -l * q;
+    a += re[o] ** 2 - im[o] ** 2; b += 2 * re[o] * im[o];
+  }
+  const turn = Math.atan2(b, a) / 2, c = Math.cos(turn), s = Math.sin(turn); // l'instant du cycle où la plaque bouge le plus
+  return surface(re.map((v, i) => v * c + im[i] * s), WIDE, g, pad);
 }
 
 /** Éloignement des lignes nodales, pour le sable animé et les empreintes. */
@@ -235,7 +262,7 @@ export function pick(an, t0, t1, count, opts, { near = [], skip = [] } = {}) {
     if (!seen.has(best)) { // une forme pauvre en cellules, ou trop étroite, ne passe que s'il n'y a pas mieux
       seen.add(best);
       const l = sand(tileAt(an, a + best, loud), { ...DEFAULTS, ...opts, quick: true }, 40, 2), ys = l.flat().map((q) => q[1]);
-      if (l.length < 6 || Math.max(...ys) - Math.min(...ys) < 0.68) { base[best] *= 0.1; continue; }
+      if (opts.plaque !== 'fidele' && (l.length < 6 || Math.max(...ys) - Math.min(...ys) < 0.68)) { base[best] *= 0.1; continue; }
     }
     chosen.push(best); push(sig[best]);
   }
@@ -295,7 +322,7 @@ function noise(x, y, seed) {
 }
 
 export const DEFAULTS = {
-  layout: 'cercle', count: 14, detail: 1, tilt: 0, symmetry: 'mixte', voices: 3,
+  layout: 'cercle', count: 14, detail: 1, tilt: 0, symmetry: 'mixte', voices: 3, plaque: 'arrangee',
   weight: 0.34, grain: 0.5, fine: 0.5, weld: true, gap: 0.06, relief: 0.5, ink: 'noir', cm: 25,
 };
 
@@ -344,7 +371,7 @@ function fromCells(F, W) {
  */
 function sand(tile, p, mm, pen) {
   const n = p.quick ? 60 : Math.round(Math.max(80, Math.min(150, mm / 0.2)));
-  const key = [tile.t, tile.pk.slice(0, 6).join(), p.detail, p.tilt, p.symmetry, p.voices, p.weight, p.grain, p.fine, n, Math.round(mm * 4), Math.round(pen * 50)].join('|');
+  const key = [tile.t, tile.pk.slice(0, 6).join(), p.detail, p.tilt, p.symmetry, p.voices, p.plaque, p.weight, p.grain, p.fine, n, Math.round(mm * 4), Math.round(pen * 50)].join('|');
   if (cache.has(key)) return cache.get(key);
   if (cache.size > 600) cache.clear();
   const g = Math.round(n * (1 + 2 * PAD)) + 1, h = (g - 1) / (1 + 2 * PAD), half = pen / mm / 2;
@@ -366,7 +393,7 @@ function sand(tile, p, mm, pen) {
     const edge = Math.min(x, 1 - x, y, 1 - y) + 0.1 * noise(x * 4.3, y * 4.3, seed + 3);
     F[j * W + i] = Math.max(-1.5, Math.min(1.5, 3 * (1 - v / (half * slope * lump + heap * lump + 1e-9)))) - Math.max(0, 0.02 - edge) * 40;
   }
-  const D = fromCells(F, W), r = Math.max(1, Math.round(half * n * 0.4));
+  const real = p.plaque === 'fidele', D = real ? null : fromCells(F, W), r = Math.max(1, Math.round(half * n * 0.4));
   if (D) for (let q = 0; q < F.length; q++) {
     const arm = (2 * half + 0.12 + 0.16 * noise((q % W) / n * 5, ((q / W) | 0) / n * 5, seed + 8)) * n;
     F[q] = Math.max(-1.5, Math.min(F[q], (arm - D[q]) * 0.8));
@@ -380,7 +407,7 @@ function sand(tile, p, mm, pen) {
   // Un trou plus petit que le trait se boucherait dans la peau. On ne garde que ce qui tient au réseau : ni miettes, ni anneaux flottants.
   const all = contours(F, W, W).map((l) => ({ l, s: area(l) / (n * n) })), main = all.reduce((b, o) => (Math.abs(o.s) > Math.abs(b.s) ? o : b), { s: 0 });
   const stray = all.filter((o) => o !== main && o.s * main.s > 0 && !(Math.abs(o.s) > 0.012 && inside(o.l[0], main.l)));
-  const kept = all.filter((o) => o === main || (!stray.includes(o) && inside(o.l[0], main.l) && Math.abs(o.s) > (1.3 * p.fine / mm) ** 2 && !stray.some((q) => inside(o.l[0], q.l)))).map((o) => o.l);
+  const kept = all.filter((o) => (real ? Math.abs(o.s) > (1.3 * p.fine / mm) ** 2 : o === main || (!stray.includes(o) && inside(o.l[0], main.l) && Math.abs(o.s) > (1.3 * p.fine / mm) ** 2 && !stray.some((q) => inside(o.l[0], q.l))))).map((o) => o.l);
   // Recentré, plus grande dimension dans le sens de la chaîne : les voisins se touchent toujours.
   const xs = kept.flat().map((q) => q[0]), ys = kept.flat().map((q) => q[1]), lo = (a) => a.reduce((m, v) => Math.min(m, v), 1e9), hi = (a) => a.reduce((m, v) => Math.max(m, v), -1e9);
   const [x0, x1, y0, y1] = [lo(xs), hi(xs), lo(ys), hi(ys)], turn = y1 - y0 > x1 - x0, k = 1.06 / Math.max(x1 - x0, y1 - y0, n * 0.6), cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
@@ -392,7 +419,7 @@ function sand(tile, p, mm, pen) {
 /* ---------- Mise en page ---------- */
 
 /** Place chaque motif : centre, angle et côté, en « côtés de motif ». */
-function place(tiles, p) {
+export function place(tiles, p) {
   const N = tiles.length, grid = p.layout === 'grille', apart = grid || !p.weld;
   const size = tiles.map((t) => 1 + p.relief * ((tiles.filter((o) => o.v < t.v).length / Math.max(1, N - 1)) * 1.1 - 0.62));
   const step = (a, b) => (a + b) / 2 + (apart ? p.gap * 2 : -0.1 * Math.min(a, b));
@@ -416,6 +443,9 @@ function place(tiles, p) {
     return { x: Math.cos(th) * R, y: Math.sin(th) * R, a: th + Math.PI / 2 - Math.atan2(pitch, R), s };
   });
 }
+
+/** Lignes qu'un motif doit pouvoir montrer sur sa largeur : 6 suffisent, sauf pour les aigus de la plaque fidèle. */
+export const busy = (tiles, p) => (p.plaque === 'fidele' ? Math.max(6, ...tiles.map((t) => Math.sqrt(loudest(t.pk, p.tilt) / STEEL))) : 6);
 
 /** Dessin complet : boucles, zones cliquables, cadre, et côté réel du plus petit motif en mm. */
 export function compose(tiles, params) {

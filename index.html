@@ -62,7 +62,7 @@ header button{padding:0 11px}
 #wave{width:100%;height:56px;display:block;touch-action:none;cursor:grab;border-radius:6px}
 .row{display:flex;gap:8px}
 .row button{flex:1 1 auto;padding:0 8px;white-space:nowrap}
-#about{justify-self:center;min-height:32px;font-size:14px;color:var(--dim);text-decoration:underline;text-underline-offset:3px}
+#about,.link{justify-self:center;min-height:32px;font-size:14px;color:var(--dim);text-decoration:underline;text-underline-offset:3px}
 
 #stage{background:var(--paper)}
 #stage.neg{background:var(--ink);color:#fff}
@@ -101,6 +101,7 @@ header button{padding:0 11px}
 .opts label{position:relative;flex:1 0 auto;display:grid;place-items:center;min-height:44px;padding:0 11px;border-radius:6px;background:var(--soft);cursor:pointer}
 .opts input{position:absolute;inset:0;opacity:0;margin:0;cursor:pointer}
 .opts label:has(:checked){background:var(--ink);color:var(--paper)}
+.opts label:has(:disabled),.sl:has(:disabled){opacity:.4}
 .opts label:has(:focus-visible){outline:2px solid var(--violet);outline-offset:-2px}
 .sl{display:grid;grid-template-columns:112px minmax(0,1fr) 58px;align-items:center;gap:10px;min-height:40px}
 .sl output{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
@@ -118,6 +119,13 @@ input[type=range]::-moz-range-thumb{width:24px;height:24px;border-radius:50%;bac
 #gauge line{stroke:var(--violet)}
 #gauge circle{fill:#4a35d633;stroke:var(--violet)}
 #p4 .sl,.sl.turn{grid-template-columns:52px minmax(0,1fr) 62px}
+#s-peau:not(.reading) #reader,.reading #p4,.reading #snug,.reading #shots,.reading #hint,.reading #prepare,.reading #reread{display:none}
+.reading #place{order:1}.reading #reader{order:2;display:contents}
+#reader>*{order:3}
+#heard span{display:inline-block;padding:2px 6px;border-radius:4px}
+#heard .on{background:var(--violet);color:#fff}
+#heard small{display:block;font-size:13px;color:var(--dim)}
+#heard:empty{display:none}
 .field{width:92px;height:44px;padding:0 10px;border:1px solid var(--line);border-radius:6px;background:var(--paper);font-size:16px}
 .warn{color:var(--violet)}
 
@@ -262,6 +270,16 @@ dialog button.main{width:100%}
       <div class="row" id="shots"><button id="pickphoto">Prendre ma photo</button><button id="regauge" hidden>Échelle</button><button id="keepshot" hidden>Garder l'image</button></div>
       <input id="photofile" type="file" accept="image/*" hidden>
       <button class="main" id="prepare" data-export>Préparer pour mon tatoueur</button>
+      <button class="bare link" id="reread">Relire un tatouage</button>
+      <input id="inkfile" type="file" accept="image/*" hidden>
+      <div id="reader">
+        <p>Avec un dessin « relisible », pose un cadre sur chaque motif. Le cadre épais va sur le premier.</p>
+        <div class="opts" id="gl" role="radiogroup" aria-label="Disposition du tatouage"></div>
+        <label class="sl turn" for="gn">Motifs<input type="range" id="gn" min="1" max="48" step="1"><output id="gn-v"></output></label>
+        <label class="sl turn" for="gs">Taille<input type="range" id="gs" min="4" max="24" step="0.05"><output id="gs-v"></output></label>
+        <p id="heard" role="status"></p>
+        <div class="row"><button id="unread">Fermer</button><button id="decode">Lire les notes</button><button class="main" id="ring" hidden>Écouter les notes</button></div>
+      </div>
     </div>
   </section>
 
@@ -295,7 +313,9 @@ dialog button.main{width:100%}
 <dialog id="info" aria-labelledby="infoh">
   <div class="bar"><h2 id="infoh">Comment ça marche</h2><button class="bare" data-close>Fermer</button></div>
   <p>Au 18<sup>e</sup> siècle, Ernst Chladni versait du sable sur une plaque et la faisait vibrer : le sable dessinait des figures. Sable calcule ces figures à partir de ta chanson, note par note, puis les relie à l'encre.</p>
-  <p>C'est une interprétation, pas une mesure : une vraie plaque de métal donnerait d'autres figures. On ne peut pas non plus réécouter la chanson depuis le dessin.</p>
+  <p>C'est une interprétation : par défaut, les figures sont arrangées pour rester denses et lisibles. Le réglage « Plaque fidèle » montre celles d'une plaque d'acier simulée, sans retouche.</p>
+  <h3>Relire le tatouage</h3>
+  <p>Un dessin « relisible » garde une note par motif. Sable peut les retrouver sur une photo et les jouer, avec parfois une erreur. Le rythme, la voix et les instruments ne sont pas dans le dessin.</p>
   <h3>Avant de tatouer</h3>
   <p>Garde le fichier exporté : c'est lui, ton dessin. Fais valider la taille et la finesse par ton tatoueur.</p>
   <h3>Tes données</h3>

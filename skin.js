@@ -41,7 +41,7 @@ export function skin(svg, { read, size, changed }) {
   const keep = (x, y) => [Math.max(0, Math.min(now().w, x)), Math.max(0, Math.min(now().h, y))];
   const commit = () => {
     if (zoom === 1) return;
-    const cm = Math.max(LIMITS[0], Math.min(LIMITS[1], Math.round(read().cm * zoom * 2) / 2));
+    const cm = Math.max(LIMITS[0], Math.min(LIMITS[1], read().cm * zoom));
     zoom = 1;
     size(cm);
   };
@@ -111,8 +111,15 @@ export function skin(svg, { read, size, changed }) {
     return new Promise((ok, no) => c.toBlob((b) => (b ? ok(b) : no(new Error('L\'image n\'a pas pu être créée.'))), 'image/jpeg', 0.92));
   }
 
+  /** Où tombe un point du dessin (en côtés de motif) sur la photo. */
+  function map() {
+    const { box, k } = read(), s = k * pic.mm, a = (at.a * Math.PI) / 180, c = Math.cos(a) * s, d = Math.sin(a) * s;
+    return { canvas: pic.canvas, s, a, to: (x, y) => { const u = x - box[0] - box[2] / 2, v = y - box[1] - box[3] / 2; return [at.x + u * c - v * d, at.y + u * d + v * c]; } };
+  }
+  function clear() { pic = null; ends = null; at = { x: ARM.w / 2, y: 84, a: 0 }; draw(); }
+
   return {
-    draw, load, gaugeOn, gaugeOff, picture,
+    draw, load, map, clear, gaugeOn, gaugeOff, picture,
     turn: (a) => { at = { ...at, a }; draw(); },
     angle: () => Math.round((((at.a + 180) % 360) + 360) % 360 - 180),
     size: () => read().cm * zoom,

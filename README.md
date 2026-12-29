@@ -12,6 +12,8 @@ Le calcul se fait dans le navigateur : ni le son, ni la photo, ni le dessin ne s
 
 Aussi : SVG à retoucher, image PNG et vidéo verticale sans musique.
 
+Le réglage **Plaque fidèle** simule une plaque d'acier sans retouche. Avec **Rendre relisible**, Sable retrouve les notes du dessin sur une photo et les joue. Le rythme et la voix n'y sont pas, et la lecture peut se tromper.
+
 ---
 
 *Sable turns a song into an ink drawing made to be tattooed. Everything runs in your browser; nothing is uploaded.*

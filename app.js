@@ -2,6 +2,7 @@ import * as E from './engine.js';
 import { GRID, sift, drawPlate } from './plate.js';
 import { skin } from './skin.js';
 import { canFilm, film } from './video.js';
+import { decode as readInk, named, readable, tune, BEAT } from './read.js';
 
 const $ = (id) => document.getElementById(id);
 const STORE = 'sable.v1', KEEP = 40, WINDOW = 20;
@@ -24,6 +25,7 @@ const CONTROLS = {
     { key: 'weld', label: 'Motifs entre eux', opts: { true: 'Soudés', false: 'Séparés' } },
   ],
   p2: [
+    { key: 'plaque', label: 'Plaque', opts: { arrangee: 'Arrangée', fidele: 'Fidèle' } },
     { key: 'count', label: 'Nombre', min: 3, max: 48, step: 1, show: String, repick: true },
     { key: 'tilt', label: 'Graves ↔ voix', min: -1.2, max: 1.2, step: 0.1, show: (v) => (v > 0 ? '+' : '') + Math.round(v * 10) },
     { key: 'detail', label: 'Finesse', min: 0.6, max: 1.6, step: 0.05, show: pct },
@@ -74,6 +76,8 @@ function syncControls() {
   }
   for (const id of ['hook', 'all', 'again', 'snap', 'toggle', 'fsplay', 'hearall', 'other', 'hear']) $(id).disabled = !sound;
   $('count').disabled = !sound;
+  const real = doc.p.plaque === 'fidele'; // la plaque fidèle ne se règle pas : ni finesse, ni symétrie choisies
+  $('detail').disabled = $('symmetry-mixte').closest('fieldset').disabled = real;
   $('undo').disabled = !past.length;
 }
 
@@ -95,6 +99,7 @@ function refresh() { syncControls(); draw(); wave(); save(); plan(); }
 const STEPS = ['son', 'dessin', 'peau'];
 function go(to) {
   step = to;
+  bell?.pause();
   select(-1);
   STEPS.forEach((k, i) => {
     const b = $('steps').children[i];
@@ -464,6 +469,7 @@ async function start(blob, song, me, id = '') {
   if (id !== doc?.id || !id) {
     const { name, ...idea } = IDEAS[0], p = doc && doc.id !== 'demo' ? doc.p : { ...E.DEFAULTS, ...idea }, win = hookWin(s.an), tiles = choose(win, p);
     past = [];
+    if (frame) endRead();
     doc = { id: song.demo ? 'demo' : crypto.randomUUID(), song, win, tiles, p };
     go(song.demo ? 'son' : 'dessin');
     fresh = true;
@@ -568,6 +574,7 @@ function reopen({ at, ...d }) {
   audio.pause();
   if (sound) URL.revokeObjectURL(sound.url);
   sound = null; past = [];
+  if (frame) endRead();
   doc = { ...d, p: { ...E.DEFAULTS, ...d.p } };
   go('dessin');
   fresh = true;
@@ -581,9 +588,9 @@ function reopen({ at, ...d }) {
 
 function dims() {
   const s = E.realSize(art.box, doc.p.cm), f = (v) => (v / 10).toLocaleString('fr-FR', { maximumFractionDigits: 1 });
-  const n = E.sheets(s.w, s.h).count, lines = art.least / (E.AIR * doc.p.fine), better = Math.ceil((doc.p.cm * 6) / lines);
+  const n = E.sheets(s.w, s.h).count, lines = art.least / (E.AIR * doc.p.fine), need = E.busy(doc.tiles, doc.p), better = Math.ceil((doc.p.cm * need) / lines);
   $('dims').textContent = `Le dessin fera ${f(s.w)} × ${f(s.h)} cm, avec des traits d'au moins ${doc.p.fine.toFixed(1).replace('.', ',')} mm. PDF : la fiche et ${n} feuille${n > 1 ? 's' : ''} A4.`;
-  $('tight').hidden = $('snug').hidden = lines >= 6;
+  $('tight').hidden = $('snug').hidden = lines >= need;
   $('tight').textContent = $('snug').textContent = `Trop petit : certains motifs font ${Math.round(art.least)} mm et perdent leur détail. ${better <= 80 ? `Vise ${better} cm, ou choisis moins de motifs.` : 'Choisis moins de motifs.'}`;
 }
 for (const b of document.querySelectorAll('[data-export]')) b.onclick = () => { paint(); $('real').value = doc.p.cm; dims(); $('exp').showModal(); };
@@ -674,9 +681,9 @@ $('tofilm').hidden = $('fsfilm').hidden = !canFilm();
 /* ---------- Peau ---------- */
 
 const onSkin = skin($('skin'), {
-  read: () => ({ path: E.toPath(art.loops), box: art.box, k: E.realSize(art.box, doc.p.cm).k, ink: E.INKS[doc.p.ink][0], cm: doc.p.cm }),
-  size: (cm) => change({ p: { ...doc.p, cm } }),
-  changed: () => { const cm = Math.round(onSkin.size() * 2) / 2, a = onSkin.angle(); $('cm').value = cm; $('cm-v').textContent = CONTROLS.p4[0].show(cm); $('turn').value = a; $('turn-v').textContent = `${a}°`; },
+  read: () => frame || ({ path: E.toPath(art.loops), box: art.box, k: E.realSize(art.box, doc.p.cm).k, ink: E.INKS[doc.p.ink][0], cm: doc.p.cm }),
+  size: (cm) => (frame ? aim({ cm }) : change({ p: { ...doc.p, cm: Math.round(cm * 2) / 2 } })),
+  changed: () => { if (frame) sized(onSkin.size()); const cm = Math.round(onSkin.size() * 2) / 2, a = onSkin.angle(); $('cm').value = cm; $('cm-v').textContent = CONTROLS.p4[0].show(cm); $('turn').value = a; $('turn-v').textContent = `${a}°`; },
 });
 $('turn').oninput = () => { onSkin.turn(Number($('turn').value)); $('turn-v').textContent = `${$('turn').value}°`; };
 function skinUI() {
@@ -690,6 +697,7 @@ $('photofile').onchange = async () => {
   const f = $('photofile').files[0];
   $('photofile').value = '';
   if (!f) return;
+  if (frame) endRead();
   try { await onSkin.load(f); } catch (e) { tell(e.message, { hide: 6000 }); }
   skinUI();
 };
@@ -702,6 +710,68 @@ $('gauged').onclick = () => {
   skinUI();
 };
 $('keepshot').onclick = () => onSkin.picture().then((b) => hand(b, 'jpg', '-essai')).catch((e) => tell(e.message, { hide: 6000 }));
+
+/* ---------- Relire un tatouage ---------- */
+
+// Un dessin relisible : plaque fidèle, motifs séparés et tous de la même taille, assez grands pour que l'aigu reste net.
+$('p2').insertAdjacentHTML('beforeend', '<button id="legible">Rendre relisible</button><p class="dim">Fidèle : une plaque d\'acier de 40 cm simulée sans retouche, une note par motif. Relisible : Sable pourra retrouver ces notes sur une photo du tatouage.</p>');
+$('legible').onclick = () => {
+  const p = { ...doc.p, plaque: 'fidele', weld: false, relief: 0, gap: E.DEFAULTS.gap, weight: E.DEFAULTS.weight }, lines = E.compose(doc.tiles, p).least / (E.AIR * p.fine);
+  const cm = Math.max(p.cm, Math.ceil((p.cm * E.busy(doc.tiles, p)) / lines));
+  if (cm > 80) return tell(`Il faudrait ${cm} cm pour rester relisible. Choisis moins de motifs.`, { hide: 6000 });
+  change({ p: { ...p, cm } });
+  tell(`Dessin relisible, à ${String(doc.p.cm).replace('.', ',')} cm. Une fois tatoué, ouvre Peau puis « Relire un tatouage ».`, { hide: 6000 });
+};
+
+let frame = null, bell = null; // gabarit posé sur la photo ; son des notes relues
+/** Gabarit : un cadre par motif, plus épais pour le premier. */
+function aim(patch) {
+  const g = { layout: doc.p.layout, count: doc.tiles.length, cm: 12, ...frame, ...patch };
+  const spots = E.place(Array.from({ length: g.count }, () => ({ v: 1 })), { ...E.DEFAULTS, layout: g.layout, weld: false, relief: 0 });
+  const square = ({ x, y, a, s }, half) => [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, v]) => [x + (u * Math.cos(a) - v * Math.sin(a)) * half * s, y + (u * Math.sin(a) + v * Math.cos(a)) * half * s]);
+  const edge = spots.flatMap((o) => square(o, 0.6)), xs = edge.map((q) => q[0]), ys = edge.map((q) => q[1]), x0 = Math.min(...xs), y0 = Math.min(...ys), box = [x0, y0, Math.max(...xs) - x0, Math.max(...ys) - y0];
+  frame = { ...g, spots, box, ink: '#4a35d6', k: (g.cm * 10) / Math.max(box[2], box[3]), path: E.toPath(spots.flatMap((o, i) => [square(o, i ? 0.53 : 0.6), square(o, 0.5).reverse()])) };
+  $('gn').max = Math.max(48, g.count); $('gn').value = g.count; $('gn-v').textContent = g.count; sized(g.cm);
+  $('gl').querySelector(`[value=${g.layout}]`).checked = true;
+  onSkin.draw();
+}
+function unring() { if (bell) { bell.ontimeupdate = null; bell.pause(); URL.revokeObjectURL(bell.src); } bell = null; $('ring').hidden = true; $('heard').textContent = ''; }
+function endRead() { unring(); frame = null; $('s-peau').classList.remove('reading'); $('turn').value = 0; $('turn-v').textContent = '0°'; onSkin.clear(); syncControls(); skinUI(); }
+function sized(cm) { $('gs').value = cm; $('gs-v').textContent = `${Math.round(cm)} cm`; }
+$('gl').innerHTML = Object.entries(CONTROLS.p1[0].opts).map(([v, l]) => `<label><input type="radio" name="gl" value="${v}">${l}</label>`).join('');
+$('gl').onchange = (e) => { unring(); aim({ layout: e.target.value }); };
+$('gn').oninput = () => { unring(); aim({ count: Number($('gn').value) }); };
+$('gs').oninput = () => aim({ cm: Number($('gs').value) });
+$('reread').onclick = () => $('inkfile').click();
+$('unread').onclick = endRead;
+$('inkfile').onchange = async () => {
+  const f = $('inkfile').files[0];
+  $('inkfile').value = '';
+  if (!f) return;
+  try { await onSkin.load(f); } catch (e) { return tell(e.message, { hide: 6000 }); }
+  onSkin.gaugeOff();
+  $('s-peau').classList.add('reading');
+  $('turn').value = 0; $('turn-v').textContent = '0°';
+  unring(); aim({ cm: 13 }); skinUI();
+};
+$('decode').onclick = async () => {
+  unring();
+  $('decode').disabled = true; $('heard').textContent = 'Je compare chaque motif aux figures de la plaque…';
+  await new Promise((r) => setTimeout(r, 60)); // laisse le message s'afficher avant le calcul
+  $('decode').disabled = false;
+  if (!frame) return; // fermé entre-temps
+  const { canvas, s, a, to } = onSkin.map(), { width: w, height: h } = canvas, d = canvas.getContext('2d').getImageData(0, 0, w, h).data;
+  const dark = Float32Array.from({ length: w * h }, (_, i) => 1 - (d[4 * i] * 0.3 + d[4 * i + 1] * 0.59 + d[4 * i + 2] * 0.11) / 255);
+  const got = readInk({ a: dark, w, h }, frame.spots.map((o) => { const [x, y] = to(o.x, o.y); return { x, y, a: a + o.a, s: s * o.s }; }));
+  const sure = got.filter((g) => g.sure).length;
+  if (!readable(got)) { $('heard').textContent = 'Je ne reconnais pas ces motifs. Vérifie le nombre et la position des cadres. Le dessin doit avoir été fait avec « Rendre relisible ».'; return; }
+  $('heard').innerHTML = got.map((g) => `<span>${named(g.midi)}${g.sure ? '' : ' ?'}</span>`).join(' ') + (sure < got.length ? '<small>« ? » : note incertaine</small>' : '');
+  bell = new Audio(URL.createObjectURL(new Blob([E.toWAV(tune(got.map((g) => g.midi), E.SR))], { type: 'audio/wav' })));
+  const mark = (n) => [...$('heard').querySelectorAll('span')].forEach((q, i) => q.classList.toggle('on', i === n));
+  bell.ontimeupdate = (e) => mark(Math.floor(e.target.currentTime / BEAT)); bell.onended = () => mark(-1);
+  $('ring').hidden = false;
+};
+$('ring').onclick = () => { audio.pause(); bell.currentTime = 0; bell.play().catch(() => tell('Le son n\'a pas pu démarrer. Touche encore « Écouter les notes ».', { hide: 4000 })); };
 
 /* ---------- Démarrage ---------- */
 
