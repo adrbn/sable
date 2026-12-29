@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Sable</title>
+<meta name="claude:search" content="Sable turns a song into a black ink pattern. You add a link or an audio file, and it picks the most distinct Chladni plate shapes of a passage, then lines them up as a column, line, circle, spiral or grid. Three steps: the song on a black plate with moving sand, the drawing on white paper with six layouts to choose from, then a try-on over a photo of your skin. Exports a true-size PDF for the tattoo artist, SVG, PNG and a vertical video. Also: cymatics generator, sound tattoo maker, music to vector stencil.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="Sable transforme une chanson en dessin à l'encre, prêt à tatouer. Tout se passe sur ton appareil.">
+<meta property="og:title" content="Sable">
+<meta property="og:description" content="Ta chanson devient un dessin à tatouer.">
+<meta property="og:image" content="https://adrbn.github.io/sable/apercu.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#ffffff">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Sable">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;650&display=swap">
+<style>
+:root{--ink:#0b0b0c;--paper:#fff;--soft:#f3f1ec;--line:#d9d5cb;--dim:#625e55;--sand:#e9dcc0;--violet:#4a35d6;--violet-l:#a497ff}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{margin:0;background:var(--paper);color:var(--ink);color-scheme:light;font:500 15px/1.4 'Hanken Grotesk',system-ui,sans-serif;overflow:hidden;-webkit-tap-highlight-color:transparent}
+button,input{font:inherit;color:inherit}
+button{min-height:44px;padding:0 14px;border:0;border-radius:6px;background:var(--soft);cursor:pointer;touch-action:manipulation}
+button:disabled{opacity:.4;cursor:default}
+button.main{min-height:52px;background:var(--ink);color:var(--paper);font-weight:650;font-size:16px}
+button.bare{background:none}
+:focus-visible{outline:2px solid var(--violet);outline-offset:2px}
+svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;display:block}
+p{margin:0}
+.dim{color:var(--dim);font-size:14px}
+
+/* Trois étapes, un seul gabarit : ce qu'on regarde (.look), puis ce qu'on fait (.do). */
+main{height:100%;display:grid;grid-template:"head" auto "steps" auto "top" auto "look" minmax(0,1fr) "do" auto/minmax(0,1fr);padding-top:env(safe-area-inset-top,0)}
+.step{display:contents}
+.top{grid-area:top}.look{grid-area:look;position:relative;overflow:hidden}
+.do{grid-area:do;display:grid;gap:10px;padding:12px 16px max(14px,env(safe-area-inset-bottom,0px))}
+header{grid-area:head;display:flex;align-items:center;gap:2px;padding:4px 4px 0 16px}
+h1{margin:0;font-size:22px;line-height:1.05;font-weight:650;letter-spacing:-.02em}
+#title{flex:1;padding:0 6px 0 12px;text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dim)}
+header button{padding:0 11px}
+#steps{grid-area:steps;display:grid;grid-template-columns:repeat(3,1fr);gap:6px;padding:0 16px 10px}
+#steps button{padding:0;text-align:left;background:none;border-radius:0;color:var(--dim);border-bottom:3px solid var(--line)}
+#steps .past{color:var(--ink);border-color:var(--ink)}
+#steps [aria-current]{color:var(--violet);border-color:var(--violet);font-weight:650}
+
+.top{display:grid;gap:8px;padding:0 16px 12px}
+#bylink{display:flex;gap:8px}
+#bylink button{min-height:48px}
+#q{flex:1;height:48px;padding:0 14px;border:1px solid var(--line);border-radius:6px;background:var(--paper);font-size:16px}
+#q::placeholder{color:var(--dim);opacity:1}
+#plaque{display:grid;place-items:center;width:100%;height:100%;padding:0;border-radius:0;background:#000;color:var(--sand);cursor:zoom-in}
+#plaque svg{position:absolute;right:16px;top:14px}
+#sand{display:block}
+#now{display:flex;align-items:center;gap:12px}
+#now p{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#toggle{min-height:44px}
+#wave{width:100%;height:56px;display:block;touch-action:none;cursor:grab;border-radius:6px}
+.row{display:flex;gap:8px}
+.row button{flex:1 1 auto;padding:0 8px;white-space:nowrap}
+#about{justify-self:center;min-height:32px;font-size:14px;color:var(--dim);text-decoration:underline;text-underline-offset:3px}
+
+#stage{background:var(--paper)}
+#stage.neg{background:var(--ink);color:#fff}
+#view{position:absolute;inset:0;overflow:auto;display:flex;padding:14px;overscroll-behavior:contain}
+#art{margin:auto;display:block;width:100%;height:100%;flex:none}
+#art .z{fill:transparent;cursor:pointer;outline:none}
+#art .z:focus-visible{stroke:var(--violet);stroke-width:4}
+#art .hot{fill:var(--violet)}
+.neg #art .hot{fill:var(--violet-l)}
+/* Un nouveau dessin s'imprime forme après forme. */
+#art .veil{fill:var(--paper);stroke:var(--paper);stroke-width:22;pointer-events:none;animation:print .5s cubic-bezier(.16,1,.3,1) both}
+.neg #art .veil{fill:var(--ink);stroke:var(--ink)}
+@keyframes print{to{opacity:0}}
+#views,#hearall{position:absolute;top:6px;background:inherit;color:inherit;border-radius:6px}
+#views{right:6px;display:flex}
+#hearall{left:6px;padding:0 12px}
+#views button{background:none;padding:0 12px}
+#edit{position:absolute;left:8px;right:8px;bottom:8px;margin:auto;width:max-content;max-width:calc(100% - 16px);display:flex;background:var(--violet);color:#fff;border-radius:8px;overflow:hidden}
+#edit.up{bottom:auto;top:8px;z-index:1}
+#edit button{background:none;border-radius:0;padding:0 13px;white-space:nowrap}
+#edit :focus-visible{outline-color:#fff;outline-offset:-4px}
+
+#plan{display:flex;gap:8px;margin:0 -16px;padding:2px 16px;overflow-x:auto;scrollbar-width:none;scroll-padding:16px}
+#plan button{flex:none;width:92px;padding:6px 4px 7px;background:none;border-radius:6px;box-shadow:inset 0 0 0 1px var(--line);font-size:14px;line-height:1.2}
+#plan svg{display:block;width:100%;height:62px;margin-bottom:5px}
+#plan small{display:block;font-size:13px;color:var(--dim)}
+#plan [aria-pressed=true]{box-shadow:inset 0 0 0 2.5px var(--violet);color:var(--violet)}
+#tabs{display:flex;gap:4px}
+#tabs button{flex:1;background:none;color:var(--dim);border-radius:0;border-bottom:2px solid var(--line)}
+#tabs [aria-selected=true]{color:var(--ink);border-color:var(--ink)}
+.tab{display:none;height:168px;overflow:auto;scrollbar-width:none;-webkit-mask:linear-gradient(#000 calc(100% - 22px),#0000);mask:linear-gradient(#000 calc(100% - 22px),#0000);padding:12px 2px 22px;align-content:start;gap:10px}
+.tab.on{display:grid}
+.set{border:0;margin:0;padding:0}
+.set legend{padding:0 0 6px;color:var(--dim);font-size:14px}
+.opts{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none}
+.opts label{position:relative;flex:1 0 auto;display:grid;place-items:center;min-height:44px;padding:0 11px;border-radius:6px;background:var(--soft);cursor:pointer}
+.opts input{position:absolute;inset:0;opacity:0;margin:0;cursor:pointer}
+.opts label:has(:checked){background:var(--ink);color:var(--paper)}
+.opts label:has(:focus-visible){outline:2px solid var(--violet);outline-offset:-2px}
+.sl{display:grid;grid-template-columns:112px minmax(0,1fr) 58px;align-items:center;gap:10px;min-height:40px}
+.sl output{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:40px;margin:0;background:none;cursor:pointer}
+input[type=range]::-webkit-slider-runnable-track{height:3px;background:var(--line);border-radius:2px}
+input[type=range]::-moz-range-track{height:3px;background:var(--line);border-radius:2px}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24px;margin-top:-10.5px;border-radius:50%;background:var(--ink);border:0}
+input[type=range]::-moz-range-thumb{width:24px;height:24px;border-radius:50%;background:var(--ink);border:0}
+
+#skinlook{background:#e6e3dc}
+#skin{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none}
+#skin:focus:not(:focus-visible){outline:none}
+#skin:focus-visible{outline-offset:-3px}
+#tattoo path{opacity:.9}
+#gauge line{stroke:var(--violet)}
+#gauge circle{fill:#4a35d633;stroke:var(--violet)}
+#p4 .sl,.sl.turn{grid-template-columns:52px minmax(0,1fr) 62px}
+.field{width:92px;height:44px;padding:0 10px;border:1px solid var(--line);border-radius:6px;background:var(--paper);font-size:16px}
+.warn{color:var(--violet)}
+
+#say{grid-area:look;align-self:end;z-index:3;padding:13px 16px;background:var(--violet);color:#fff}
+#say i{display:block;height:3px;margin-top:8px;background:#fff;transform-origin:left;transform:scaleX(0)}
+
+dialog{margin:auto auto 0;width:min(520px,100%);max-width:100%;max-height:90%;border:0;border-radius:14px 14px 0 0;padding:14px 16px max(18px,env(safe-area-inset-bottom,0px));background:var(--paper);color:var(--ink);overflow:auto}
+dialog::backdrop{background:#0b0b0c99}
+dialog h2{margin:0;font-size:20px;line-height:1.1;font-weight:650}
+dialog h3{margin:16px 0 4px;font-size:15px;font-weight:650}
+dialog button.main{width:100%}
+.bar{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}
+.bar button{margin-right:-14px}
+.line{display:flex;align-items:center;gap:10px;min-height:46px}
+.line input[type=checkbox]{flex:none;width:22px;height:22px;accent-color:var(--ink)}
+#exp .main{margin:12px 0 8px}
+#list{display:grid;gap:8px}
+#list div{display:flex;gap:4px;border:1px solid var(--line);border-radius:6px;overflow:hidden}
+#list .open{flex:1;display:grid;grid-template-columns:64px minmax(0,1fr);gap:12px;align-items:center;text-align:left;padding:0;background:none;border-radius:0}
+#list svg.t{width:64px;height:64px;display:block;padding:5px}
+#list small{display:block;color:var(--dim);font-size:13px}
+#list span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#list .del{background:none;height:auto}
+#info p{margin-bottom:8px}
+#info a{color:var(--violet)}
+
+#film{margin:0;width:100%;height:100%;max-height:100%;border-radius:0;padding:max(14px,env(safe-area-inset-top,0px)) 16px max(16px,env(safe-area-inset-bottom,0px));background:var(--ink);color:#fff}
+#film[open]{display:grid;grid-template-rows:minmax(0,1fr) auto auto auto;gap:12px;justify-items:center}
+#reel,#shot{height:100%;max-width:100%;aspect-ratio:9/16;object-fit:contain;background:#000}
+#film i{display:block;width:min(420px,100%);height:3px;background:var(--sand);transform-origin:left;transform:scaleX(0)}
+#film .row{width:min(420px,100%)}
+#film button{min-height:52px;background:#2b2b2a}
+#film button.main{width:auto;background:var(--sand);color:var(--ink)}
+
+@media (min-width:900px){
+  main{grid-template:"head look" auto "steps look" auto "top look" auto "do look" minmax(0,1fr)/400px minmax(0,1fr)}
+  .do{align-content:start;overflow:auto;padding-top:14px}
+  .look{border-left:1px solid var(--line)}
+  #view{padding:40px}
+  #plan{display:grid;grid-template-columns:repeat(3,1fr);margin:0;padding:0;overflow:visible}
+  #plan button{width:auto}
+  #plan svg{height:84px}
+  #tabs{display:none}
+  .tab{display:grid;height:auto;padding:0 0 18px;-webkit-mask:none;mask:none}
+  dialog:not(#film){margin:auto;border-radius:14px}
+}
+@media (max-width:899px){.tuning #plan{display:none}}
+@media (max-height:680px) and (max-width:899px){.tab{height:120px}#wave{height:40px}#plan svg{height:44px}.do{gap:8px;padding-top:8px}button.main{min-height:46px}}
+
+/* Plein écran : le dessin (.fs-art) ou la plaque (.fs-sand) couvre tout, la barre #fs s'efface pendant la lecture. */
+.fs-art #stage,.fs-sand #plaque{position:fixed;inset:0;z-index:5}
+.fs-art #view{padding:max(20px,env(safe-area-inset-top,0px)) 20px calc(80px + env(safe-area-inset-bottom,0px))}
+.fs-art #views{top:max(8px,env(safe-area-inset-top,0px))}
+.fs-art #full,.fs-art #hearall,.fs-art #edit,.fs-sand #plaque svg{display:none}
+.fs-art #art .z{pointer-events:none}
+.fs-sand #plaque{cursor:default}
+.fs-sand .look{overflow:visible}
+#fs{position:fixed;z-index:6;inset:auto 0 max(14px,env(safe-area-inset-bottom,0px));margin:auto;width:max-content;max-width:calc(100% - 16px);display:flex;gap:6px}
+#fs button{min-height:48px;background:#2b2b2a;color:var(--sand);white-space:nowrap}
+#fs #fsplay{background:var(--sand);color:var(--ink)}
+#fs,.fs-art #views{transition:opacity .25s}
+.quiet #fs,.quiet #views{opacity:0}
+@media (prefers-reduced-motion:reduce){#art .veil{animation:none;opacity:0}}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Sable</h1><span id="title"></span>
+    <button class="bare" id="undo" aria-label="Annuler" disabled><svg class="i" viewBox="0 0 24 24"><path d="M9 5 4 10l5 5M4 10h10a5 5 0 0 1 0 10h-3"/></svg></button>
+    <button class="bare" id="mine">Mes motifs</button>
+  </header>
+  <nav id="steps" aria-label="Étapes"><button data-go="son">Son</button><button data-go="dessin">Dessin</button><button data-go="peau">Peau</button></nav>
+
+  <section class="step" id="s-son" aria-label="Son">
+    <div class="top">
+      <form id="bylink" hidden>
+        <input id="q" name="q" type="text" enterkeyhint="go" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Lien ou titre de la chanson" placeholder="Lien ou titre de ta chanson">
+        <button class="main" id="go">Créer</button>
+      </form>
+      <button id="pickfile">Choisir un fichier audio</button>
+      <input id="file" type="file" accept="audio/*,video/*,.mp3,.m4a,.wav,.flac,.ogg" hidden>
+    </div>
+    <div class="look"><button id="plaque" aria-label="Plaque vibrante en plein écran"><canvas id="sand" width="300" height="300"></canvas><svg class="i" viewBox="0 0 24 24"><path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5"/></svg></button></div>
+    <div class="do">
+      <div id="now"><button id="toggle" aria-label="Écouter le passage"><svg class="i" viewBox="0 0 24 24"><path class="picto" fill="currentColor" d="M8 5v14l11-7z"/></svg></button><p id="by"></p></div>
+      <canvas id="wave" tabindex="0" role="slider" aria-label="Passage choisi" aria-valuemin="0"></canvas>
+      <div class="row"><button id="hook">Refrain</button><button id="all">Tout le morceau</button><button id="snap">Capturer</button></div>
+      <button class="main" data-go="dessin">Voir le dessin</button>
+      <button class="bare" id="about">Comment ça marche</button>
+    </div>
+  </section>
+
+  <section class="step" id="s-dessin" aria-label="Dessin" hidden>
+    <div class="look" id="stage">
+      <div id="view"><svg id="art" role="group" aria-label="Dessin de la chanson"></svg></div>
+      <button id="hearall" aria-label="Écouter le passage"><svg class="i" viewBox="0 0 24 24"><path class="picto" fill="currentColor" d="M8 5v14l11-7z"/></svg></button>
+      <div id="views"><button id="zoom">Agrandir</button><button id="full" aria-label="Dessin en plein écran"><svg class="i" viewBox="0 0 24 24"><path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5"/></svg></button></div>
+      <div id="edit" hidden>
+        <button id="hear">Écouter</button><button id="other">Autre forme</button><button id="drop">Retirer</button><button id="close" aria-label="Désélectionner"><svg class="i" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+      </div>
+    </div>
+    <div class="do">
+      <div id="plan" role="group" aria-label="Six propositions"></div>
+      <div id="panel" role="group" aria-label="Réglages" hidden>
+        <div id="tabs" role="tablist">
+          <button role="tab" id="t1" aria-controls="p1" aria-selected="true">Forme</button>
+          <button role="tab" id="t2" aria-controls="p2" aria-selected="false">Motifs</button>
+          <button role="tab" id="t3" aria-controls="p3" aria-selected="false">Encre</button>
+        </div>
+        <div class="tab on" id="p1" role="tabpanel" aria-labelledby="t1"></div>
+        <div class="tab" id="p2" role="tabpanel" aria-labelledby="t2"></div>
+        <div class="tab" id="p3" role="tabpanel" aria-labelledby="t3"></div>
+      </div>
+      <div class="row"><button id="tune" aria-expanded="false" aria-controls="panel">Ajuster</button><button id="again">Autre tirage</button><button data-export>Exporter</button></div>
+      <button class="main" data-go="peau">Essayer sur ma peau</button>
+    </div>
+  </section>
+
+  <section class="step" id="s-peau" aria-label="Peau" hidden>
+    <div class="look" id="skinlook">
+      <svg id="skin" tabindex="0" role="group" aria-label="Dessin posé sur la peau. Les flèches le déplacent.">
+        <defs><linearGradient id="tone" x1="0" x2="1"><stop offset="0" stop-color="#c08a66"/><stop offset=".3" stop-color="#dcab88"/><stop offset=".66" stop-color="#d8a57f"/><stop offset="1" stop-color="#b57f5b"/></linearGradient></defs>
+        <g id="arm"><path d="M50-60C45-10 46 40 56 100c5 28 13 48 13 70 0 12-6 17-14 26-11 13-20 27-27 44-3 8 5 14 11 8 8-8 14-17 21-22 1 22 0 48-1 74h82c1-34 3-66-1-94-2-14-9-20-9-34 0-22 9-44 14-72 10-58 11-110 6-160z" fill="url(#tone)"/><path d="M70 170c18 5 42 5 60 0M70 175c18 5 42 5 60 0M62 216c8-12 22-20 34-22" fill="none" stroke="#8d5a3b" stroke-width=".8" stroke-linecap="round" opacity=".5"/></g>
+        <image id="photo"/>
+        <g id="tattoo"><rect fill="transparent"/><path/></g>
+        <g id="gauge"><line/><circle/><circle/></g>
+      </svg>
+    </div>
+    <div class="do">
+      <div id="place">
+        <div id="p4"></div>
+        <label class="sl turn" for="turn">Angle<input type="range" id="turn" min="-180" max="180" step="1" value="0"><output id="turn-v">0°</output></label>
+        <p id="snug" class="warn dim" hidden></p>
+      </div>
+      <div id="measure" hidden>
+        <p>Glisse les deux points aux bords d'un objet dont tu connais la longueur.</p>
+        <div class="line"><label for="known">Longueur</label><input class="field" id="known" type="number" inputmode="decimal" min="1" max="100" step="0.1" value="8.5"> cm</div>
+        <div class="row"><button id="skip">Passer</button><button class="main" id="gauged">Valider l'échelle</button></div>
+      </div>
+      <p class="dim" id="hint">Pour une taille juste, pose une carte de transport (8,5 cm) sur ta peau avant la photo.</p>
+      <div class="row" id="shots"><button id="pickphoto">Prendre ma photo</button><button id="regauge" hidden>Échelle</button><button id="keepshot" hidden>Garder l'image</button></div>
+      <input id="photofile" type="file" accept="image/*" hidden>
+      <button class="main" id="prepare" data-export>Préparer pour mon tatoueur</button>
+    </div>
+  </section>
+
+  <div id="say" role="status" hidden></div>
+</main>
+
+<div id="fs" role="toolbar" aria-label="Plein écran" hidden>
+  <button id="fsplay" aria-label="Écouter le passage"><svg class="i" viewBox="0 0 24 24"><path class="picto" fill="currentColor" d="M8 5v14l11-7z"/></svg></button>
+  <button id="fsswap"></button><button id="fsfilm">Vidéo</button><button id="fsend">Fermer</button>
+</div>
+
+<dialog id="exp" aria-labelledby="exph">
+  <div class="bar"><h2 id="exph">Exporter</h2><button class="bare" data-close>Fermer</button></div>
+  <div class="line"><label for="real">Longueur réelle</label><input class="field" id="real" type="number" inputmode="decimal" min="4" max="80" step="0.5"> cm</div>
+  <p id="dims" class="dim"></p>
+  <p id="tight" class="warn" hidden></p>
+  <button class="main" data-as="pdf">PDF pour le tatoueur</button>
+  <p class="dim">Une fiche avec les mesures, puis le dessin à la taille réelle. À imprimer à 100 %.</p>
+  <label class="line"><input type="checkbox" id="flip"> En miroir, si ton tatoueur le demande</label>
+  <h3>Autres formats</h3>
+  <label class="line"><input type="checkbox" id="clear"> Fond transparent (image et SVG)</label>
+  <div class="row"><button data-as="png">Image PNG</button><button data-as="svg">SVG à retoucher</button><button id="tofilm">Vidéo 9:16</button></div>
+</dialog>
+
+<dialog id="lib" aria-labelledby="libh">
+  <div class="bar"><h2 id="libh">Mes motifs</h2><button class="bare" data-close>Fermer</button></div>
+  <p id="none" class="dim">Tes motifs s'enregistrent ici tout seuls, sur cet appareil.</p>
+  <div id="list"></div>
+</dialog>
+
+<dialog id="info" aria-labelledby="infoh">
+  <div class="bar"><h2 id="infoh">Comment ça marche</h2><button class="bare" data-close>Fermer</button></div>
+  <p>Au 18<sup>e</sup> siècle, Ernst Chladni versait du sable sur une plaque et la faisait vibrer : le sable dessinait des figures. Sable calcule ces figures à partir de ta chanson, note par note, puis les relie à l'encre.</p>
+  <p>C'est une interprétation, pas une mesure : une vraie plaque de métal donnerait d'autres figures. On ne peut pas non plus réécouter la chanson depuis le dessin.</p>
+  <h3>Avant de tatouer</h3>
+  <p>Garde le fichier exporté : c'est lui, ton dessin. Fais valider la taille et la finesse par ton tatoueur.</p>
+  <h3>Tes données</h3>
+  <p id="data">Tes sons, tes photos et tes dessins restent sur ton appareil. Il n'y a ni compte ni mesure d'audience. La police d'écriture vient de Google Fonts, qui reçoit ton adresse IP.</p>
+  <p id="legal" hidden></p>
+</dialog>
+
+<dialog id="film" aria-label="Vidéo">
+  <canvas id="reel"></canvas><video id="shot" controls loop playsinline muted hidden></video>
+  <p id="left" role="status"></p><i></i>
+  <div class="row"><button id="unfilm">Annuler</button><button class="main" id="keepfilm" hidden>Enregistrer la vidéo</button></div>
+</dialog>
+
+<audio id="audio" preload="auto" playsinline></audio>
+<script type="module" src="app.js"></script>
+</body>
+</html>
