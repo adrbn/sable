@@ -249,7 +249,7 @@ dialog button.main{width:100%}
     <div class="look" id="skinlook">
       <svg id="skin" tabindex="0" role="group" aria-label="Dessin posé sur la peau. Les flèches le déplacent.">
         <defs><linearGradient id="tone" x1="0" x2="1"><stop offset="0" stop-color="#c08a66"/><stop offset=".3" stop-color="#dcab88"/><stop offset=".66" stop-color="#d8a57f"/><stop offset="1" stop-color="#b57f5b"/></linearGradient></defs>
-        <g id="arm"><path d="M50-60C45-10 46 40 56 100c5 28 13 48 13 70 0 12-6 17-14 26-11 13-20 27-27 44-3 8 5 14 11 8 8-8 14-17 21-22 1 22 0 48-1 74h82c1-34 3-66-1-94-2-14-9-20-9-34 0-22 9-44 14-72 10-58 11-110 6-160z" fill="url(#tone)"/><path d="M70 170c18 5 42 5 60 0M70 175c18 5 42 5 60 0M62 216c8-12 22-20 34-22" fill="none" stroke="#8d5a3b" stroke-width=".8" stroke-linecap="round" opacity=".5"/></g>
+        <g id="arm"><path d="M50-900V-60C45-10 46 40 56 100c5 28 13 48 13 70 0 12-6 17-14 26-11 13-20 27-27 44-3 8 5 14 11 8 8-8 14-17 21-22 1 22 0 48-1 74h82c1-34 3-66-1-94-2-14-9-20-9-34 0-22 9-44 14-72 10-58 11-110 6-160z" fill="url(#tone)"/><path d="M70 170c18 5 42 5 60 0M70 175c18 5 42 5 60 0M62 216c8-12 22-20 34-22" fill="none" stroke="#8d5a3b" stroke-width=".8" stroke-linecap="round" opacity=".5"/></g>
         <image id="photo"/>
         <g id="tattoo"><rect fill="transparent"/><path/></g>
         <g id="gauge"><line/><circle/><circle/></g>
@@ -276,7 +276,7 @@ dialog button.main{width:100%}
         <p>Avec un dessin « relisible », pose un cadre sur chaque motif. Le cadre épais va sur le premier.</p>
         <div class="opts" id="gl" role="radiogroup" aria-label="Disposition du tatouage"></div>
         <label class="sl turn" for="gn">Motifs<input type="range" id="gn" min="1" max="48" step="1"><output id="gn-v"></output></label>
-        <label class="sl turn" for="gs">Taille<input type="range" id="gs" min="4" max="24" step="0.05"><output id="gs-v"></output></label>
+        <label class="sl turn" for="gs">Cadres<input type="range" id="gs" min="4" max="24" step="0.05"><output></output></label>
         <p id="heard" role="status"></p>
         <div class="row"><button id="unread">Fermer</button><button id="decode">Lire les notes</button><button class="main" id="ring" hidden>Écouter les notes</button></div>
       </div>

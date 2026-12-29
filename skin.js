@@ -9,13 +9,20 @@ const LIMITS = [4, 80];
  */
 export function skin(svg, { read, size, changed }) {
   const arm = svg.querySelector('#arm'), photo = svg.querySelector('#photo'), tattoo = svg.querySelector('#tattoo'), gauge = svg.querySelector('#gauge');
-  let pic = null, at = { x: ARM.w / 2, y: 84, a: 0 }, ends = null, zoom = 1;
+  let pic = null, at = { x: ARM.w / 2, y: 84, a: 0 }, ends = null, zoom = 1, view = null;
   const now = () => pic || ARM;
+
+  /** Le bras dessiné, élargi pour que le dessin tienne toujours en entier dans la vue. */
+  function frame({ box, k }) {
+    const a = (at.a * Math.PI) / 180, c = Math.abs(Math.cos(a)), d = Math.abs(Math.sin(a)), u = (box[2] * c + box[3] * d) * k * zoom / 2 + 8, v = (box[2] * d + box[3] * c) * k * zoom / 2 + 8;
+    const x = Math.min(0, at.x - u), y = Math.min(0, at.y - v);
+    return [x, y, Math.max(ARM.w, at.x + u) - x, Math.max(ARM.h, at.y + v) - y];
+  }
 
   function draw() {
     const { path, box, k, ink } = read(), { w, h, mm } = now(), s = (k * mm * zoom) / 100, light = ink === '#ffffff';
-    svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
-    svg.setAttribute('preserveAspectRatio', pic ? 'xMidYMid meet' : 'xMidYMid slice');
+    if (pic) view = [0, 0, w, h]; else if (!hold || !view) view = frame({ box, k }); // fixe tant qu'un doigt est posé
+    svg.setAttribute('viewBox', view.join(' '));
     arm.style.display = pic ? 'none' : ''; photo.style.display = pic ? '' : 'none'; gauge.style.display = ends ? '' : 'none';
     tattoo.style.display = ends ? 'none' : '';
     tattoo.style.mixBlendMode = light ? 'normal' : 'multiply';
@@ -64,7 +71,7 @@ export function skin(svg, { read, size, changed }) {
     } else { const [x, y] = keep(hold.at.x + q[0] - hold.p[0], hold.at.y + q[1] - hold.p[1]); at = { ...at, x, y }; }
     draw(); changed();
   });
-  const lift = (e) => { if (ends) { hold = null; return; } if (!touch.delete(e.pointerId)) return; if (touch.size) grab(); else { hold = null; commit(); } };
+  const lift = (e) => { if (ends) { hold = null; return; } if (!touch.delete(e.pointerId)) return; if (touch.size) grab(); else { hold = null; commit(); draw(); } };
   svg.addEventListener('pointerup', lift);
   svg.addEventListener('pointercancel', lift);
   svg.addEventListener('keydown', (e) => {

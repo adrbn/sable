@@ -737,7 +737,7 @@ function aim(patch) {
 }
 function unring() { if (bell) { bell.ontimeupdate = null; bell.pause(); URL.revokeObjectURL(bell.src); } bell = null; $('ring').hidden = true; $('heard').textContent = ''; }
 function endRead() { unring(); frame = null; $('s-peau').classList.remove('reading'); $('turn').value = 0; $('turn-v').textContent = '0°'; onSkin.clear(); syncControls(); skinUI(); }
-function sized(cm) { $('gs').value = cm; $('gs-v').textContent = `${Math.round(cm)} cm`; }
+function sized(cm) { $('gs').value = cm; } // pas de centimètres : une photo n'a pas d'échelle
 $('gl').innerHTML = Object.entries(CONTROLS.p1[0].opts).map(([v, l]) => `<label><input type="radio" name="gl" value="${v}">${l}</label>`).join('');
 $('gl').onchange = (e) => { unring(); aim({ layout: e.target.value }); };
 $('gn').oninput = () => { unring(); aim({ count: Number($('gn').value) }); };
