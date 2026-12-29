@@ -10,13 +10,13 @@ export const FRAME_S = HOP / SR;
 const COS = Float64Array.from({ length: FFT / 2 }, (_, i) => Math.cos((2 * Math.PI * i) / FFT));
 const SIN = Float64Array.from({ length: FFT / 2 }, (_, i) => Math.sin((2 * Math.PI * i) / FFT));
 const HANN = Float64Array.from({ length: FFT }, (_, i) => 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / FFT));
-const REV = Uint16Array.from({ length: FFT }, (_, i) => {
+export const REV = Uint16Array.from({ length: FFT }, (_, i) => {
   let r = 0;
   for (let b = 1, x = i; b < FFT; b <<= 1, x >>= 1) r = (r << 1) | (x & 1);
   return r;
 });
 
-function fft(re, im) {
+export function fft(re, im) {
   for (let size = 2; size <= FFT; size <<= 1) {
     const half = size >> 1, step = FFT / size;
     for (let i = 0; i < FFT; i += size) {
@@ -236,7 +236,8 @@ const tileAt = (an, f, loud) => ({ t: Math.round(timeOf(f) * 1000) / 1000, v: Ma
  * Choix automatique : garde les formes les plus différentes entre elles, tenues et audibles,
  * réparties dans le passage, dans l'ordre du temps.
  */
-export function pick(an, t0, t1, count, opts, { near = [], skip = [] } = {}) {
+export function pick(an, t0, t1, count, opts, more) {
+  const { near = [], skip = [] } = more || {};
   const a = frameAt(an, t0), b = Math.max(a, frameAt(an, t1)), n = b - a + 1;
   let loud = 1e-9;
   for (let f = a; f <= b; f++) loud = Math.max(loud, an.rms[f]);

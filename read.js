@@ -3,7 +3,7 @@ import { compose, DEFAULTS } from './engine.js';
 
 const N = 32, LOW = 32, HIGH = 104; // points par côté ; notes MIDI, de 52 à 3322 Hz
 // ponytail: les 4 demi-tons au-dessus (jusqu'à 4200 Hz) ne sont pas lus : les ajouter fait passer de 40 à 35 notes justes sur 42. Vues plus fines si une chanson en a besoin.
-const WIDE = 1.6, P = 96; // l'extrait lu autour d'un motif, en côtés de motif et en points
+export const WIDE = 1.6, P = 96; // l'extrait lu autour d'un motif, en côtés de motif et en points
 const NAMES = ['do', 'do♯', 'ré', 'ré♯', 'mi', 'fa', 'fa♯', 'sol', 'sol♯', 'la', 'la♯', 'si'];
 export const hertz = (midi) => 440 * 2 ** ((midi - 69) / 12);
 export const named = (midi) => NAMES[midi % 12] + (Math.floor(midi / 12) - 2); // la3 = 440 Hz
@@ -23,7 +23,7 @@ export function stamp(loops, W, H, at) {
   return out;
 }
 
-function blur(a, r) {
+export function blur(a, r) {
   for (let pass = 0; pass < 4; pass++) {
     const b = new Float32Array(P * P), dx = pass % 2 ? P : 1, dy = pass % 2 ? 1 : P;
     for (let j = 0; j < P; j++) for (let i = 0; i < P; i++) { let s = 0; for (let k = -r; k <= r; k++) s += a[j * dy + Math.max(0, Math.min(P - 1, i + k)) * dx]; b[j * dy + i * dx] = s / (2 * r + 1); }
@@ -33,7 +33,7 @@ function blur(a, r) {
 }
 
 /** Un motif vu avec un petit décalage, zoom et angle, sans sa lumière moyenne ni son ombre, ramené à la longueur 1. */
-function view(a, dx, dy, zoom, turn) {
+export function view(a, dx, dy, zoom, turn) {
   const v = new Float32Array(N * N), c = (Math.cos(turn) * zoom * P) / WIDE, s = (Math.sin(turn) * zoom * P) / WIDE, h = (N - 1) / 2;
   let m = 0, gx = 0, gy = 0, e = 0;
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
@@ -55,11 +55,10 @@ function book() {
   return shapes;
 }
 
-/** Compare chaque emplacement à toutes les figures, avec de petits écarts de position, de taille et d'angle. */
-function scan(photo, spots) {
-  const all = book();
-  return spots.map(({ x, y, a, s }) => {
-    const c = (Math.cos(a) * s * WIDE) / P, d = (Math.sin(a) * s * WIDE) / P, best = new Float32Array(all.length).fill(-1), fine = 4;
+/** Compare l'emplacement n aux figures `book(n)`, avec de petits écarts de position, de taille et d'angle. */
+export function scan(photo, spots, book) {
+  return spots.map(({ x, y, a, s }, n) => {
+    const all = book(n), c = (Math.cos(a) * s * WIDE) / P, d = (Math.sin(a) * s * WIDE) / P, best = new Float32Array(all.length).fill(-1), fine = 4;
     let peak = { top: -1 };
     let cut = new Float32Array(P * P);
     for (let j = 0; j < P; j++) for (let i = 0; i < P; i++) for (let k = 0; k < fine * fine; k++) {
@@ -80,14 +79,14 @@ function scan(photo, spots) {
     const near = [];
     for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) near.push(look(dx * 0.05, dy * 0.05, 1, 0));
     near.sort((p, q) => q.top - p.top).slice(0, 3).forEach((o) => { for (const zoom of [0.86, 0.93, 1, 1.07, 1.14]) for (const turn of [-0.12, -0.06, 0, 0.06, 0.12]) for (const [ex, ey] of [[0, 0], [0.025, 0], [-0.025, 0], [0, 0.025], [0, -0.025]]) look(o.dx + ex, o.dy + ey, zoom, turn); });
-    const n = best.indexOf(Math.max(...best)), rival = Math.max(...best.filter((_, i) => Math.abs(i - n) > 1));
+    const top = best.indexOf(Math.max(...best)), rival = Math.max(...best.filter((_, i) => Math.abs(i - top) > 1));
     const ex = peak.dx * s, ey = peak.dy * s;
-    return { midi: LOW + n, sure: best[n] - rival > 0.06, score: best[n], x: x + ex * Math.cos(a) - ey * Math.sin(a), y: y + ex * Math.sin(a) + ey * Math.cos(a) };
+    return { midi: LOW + top, sure: best[top] - rival > 0.06, score: best[top], x: x + ex * Math.cos(a) - ey * Math.sin(a), y: y + ex * Math.sin(a) + ey * Math.cos(a) };
   });
 }
 
 /** Déplacement, angle et zoom communs qui amènent le gabarit sur les motifs reconnus. */
-function settle(spots, found) {
+export function settle(spots, found) {
   const pairs = spots.map((o, i) => [o, found[i]]).filter(([, f]) => f.sure);
   if (pairs.length < 3) return spots;
   const mean = (k, j) => pairs.reduce((t, p) => t + p[j][k], 0) / pairs.length, [mx, my, nx, ny] = [mean('x', 0), mean('y', 0), mean('x', 1), mean('y', 1)];
@@ -103,7 +102,7 @@ function settle(spots, found) {
  * @returns {{midi: number, sure: boolean, score: number}[]} une note par motif, `sure` si aucune autre figure ne lui ressemble autant
  */
 export function decode(photo, spots) {
-  const first = scan(photo, spots), again = scan(photo, settle(spots, first));
+  const all = () => book(), first = scan(photo, spots, all), again = scan(photo, settle(spots, first), all);
   return first.map((f, i) => { const { midi, sure, score } = again[i].score > f.score ? again[i] : f; return { midi, sure, score }; });
 }
 
