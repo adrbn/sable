@@ -1,34 +1,40 @@
 // Sable, moteur : son → pics de fréquence → plaque de Chladni → contours vectoriels → mise en page.
 // Fonctions pures, sans DOM : testées par test.mjs.
 
+import { collar, within } from './dots.js';
+
 export const SR = 22050;
 const FFT = 4096, HOP = 2048, PEAKS = 16;
 export const FRAME_S = HOP / SR;
 
 /* ---------- Son ---------- */
 
-const COS = Float64Array.from({ length: FFT / 2 }, (_, i) => Math.cos((2 * Math.PI * i) / FFT));
-const SIN = Float64Array.from({ length: FFT / 2 }, (_, i) => Math.sin((2 * Math.PI * i) / FFT));
-const HANN = Float64Array.from({ length: FFT }, (_, i) => 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / FFT));
-export const REV = Uint16Array.from({ length: FFT }, (_, i) => {
-  let r = 0;
-  for (let b = 1, x = i; b < FFT; b <<= 1, x >>= 1) r = (r << 1) | (x & 1);
-  return r;
-});
-
-export function fft(re, im) {
-  for (let size = 2; size <= FFT; size <<= 1) {
-    const half = size >> 1, step = FFT / size;
-    for (let i = 0; i < FFT; i += size) {
-      for (let j = 0, k = 0; j < half; j++, k += step) {
-        const a = i + j, b = a + half;
-        const tr = re[b] * COS[k] + im[b] * SIN[k], ti = im[b] * COS[k] - re[b] * SIN[k];
-        re[b] = re[a] - tr; im[b] = im[a] - ti;
-        re[a] += tr; im[a] += ti;
+/** Transformée de Fourier sur n points (puissance de 2). L'entrée se range dans l'ordre de REV. */
+export function fourier(n) {
+  const COS = Float64Array.from({ length: n / 2 }, (_, i) => Math.cos((2 * Math.PI * i) / n));
+  const SIN = Float64Array.from({ length: n / 2 }, (_, i) => Math.sin((2 * Math.PI * i) / n));
+  const bits = Math.log2(n), REV = Uint16Array.from({ length: n }, (_, i) => {
+    let r = 0;
+    for (let b = 0; b < bits; b++) r |= ((i >> b) & 1) << (bits - 1 - b);
+    return r;
+  });
+  const fft = (re, im) => {
+    for (let size = 2; size <= n; size <<= 1) {
+      const half = size >> 1, step = n / size;
+      for (let i = 0; i < n; i += size) {
+        for (let j = 0, k = 0; j < half; j++, k += step) {
+          const a = i + j, b = a + half;
+          const tr = re[b] * COS[k] + im[b] * SIN[k], ti = im[b] * COS[k] - re[b] * SIN[k];
+          re[b] = re[a] - tr; im[b] = im[a] - ti;
+          re[a] += tr; im[a] += ti;
+        }
       }
     }
-  }
+  };
+  return { REV, fft };
 }
+const { REV, fft } = fourier(FFT);
+const HANN = Float64Array.from({ length: FFT }, (_, i) => 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / FFT));
 
 const LO = Math.floor((55 * FFT) / SR), HI = Math.ceil((4200 * FFT) / SR);
 
@@ -324,7 +330,7 @@ function noise(x, y, seed) {
 
 export const DEFAULTS = {
   layout: 'cercle', count: 14, detail: 1, tilt: 0, symmetry: 'mixte', voices: 3, plaque: 'arrangee',
-  weight: 0.34, grain: 0.5, fine: 0.5, weld: true, gap: 0.06, relief: 0.5, ink: 'noir', cm: 25,
+  weight: 0.34, grain: 0.5, fine: 0.5, weld: true, gap: 0.06, relief: 0.5, ink: 'noir', cm: 25, code: 0,
 };
 
 /** Écart entre deux lignes voisines, d'axe en axe, en nombre de traits fins : en dessous, l'encre finirait par se rejoindre. */
@@ -452,6 +458,7 @@ export const busy = (tiles, p) => (p.plaque === 'fidele' ? Math.max(6, ...tiles.
 export function compose(tiles, params) {
   const p = { ...DEFAULTS, ...params };
   if (!tiles.length) return { loops: [], zones: [], box: [0, 0, 1, 1], least: 0 };
+  if (p.code) { const art = compose(tiles, { ...p, code: 0, cm: within(p) }); return art.loops.length ? collar(art, p) : art; }
   const spots = place(tiles, p);
   const put = ({ x, y, a, s }) => { const c = Math.cos(a) * s, d = Math.sin(a) * s; return ([u, v]) => [x + u * c - v * d, y + u * d + v * c]; };
   const zones = spots.map((o) => [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]].map(put(o)));
@@ -568,11 +575,13 @@ export function toPDF(art, { cm, ink, fine }, note) {
       ['Plus petit motif', `${Math.round(art.least)} mm`],
       ['Motifs', `${note.count}, dans l'ordre du morceau`],
       ...(note.passage ? [['Passage', note.passage]] : []),
+      ...(art.gap ? [['Points autour', '64, petits ou gros : ils codent la chanson']] : []),
       ['Sens', note.flip ? 'dessin en miroir' : "dessin à l'endroit"],
     ], ask = [
       `Les ${S.count > 1 ? `${S.count} feuilles suivantes sont` : 'La feuille suivante est'} à la taille réelle. Imprime à 100 %, sans ajuster à la page.`.replace('Les La', 'La'),
       'Vérifie la règle de 5 cm en bas de la feuille avant de faire le stencil.',
       'Tu peux épaissir un trait ou fermer un petit trou. Garde les motifs dans cet ordre : il suit la chanson.',
+      ...(art.gap ? ['Garde les 64 points à leur place et à leur taille. Sans eux, la chanson ne se retrouve plus.'] : []),
       'Taille, emplacement et finesse sont à valider ensemble avant de tatouer.',
     ];
     const foot = y - h * z - 14;

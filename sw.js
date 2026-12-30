@@ -1,6 +1,6 @@
 // Réseau d'abord, copie locale si le réseau manque : toujours à jour, et ouvrable hors ligne.
 const CACHE = 'sable';
-const SHELL = ['./', 'app.js', 'engine.js', 'plate.js', 'read.js', 'skin.js', 'video.js', 'manifest.webmanifest', 'icon-192.png'];
+const SHELL = ['./', 'app.js', 'engine.js', 'plate.js', 'read.js', 'dots.js', 'find.js', 'seeker.js', 'vault.js', 'skin.js', 'video.js', 'manifest.webmanifest', 'icon-192.png'];
 const FRESH = { cache: 'no-cache' }; // sinon GitHub Pages peut mêler anciens et nouveaux fichiers
 self.addEventListener('install', (e) => { self.skipWaiting(); e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL.map((f) => new Request(f, FRESH))))); });
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));

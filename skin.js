@@ -8,8 +8,8 @@ const LIMITS = [4, 80];
  * @param size (cm) => void : nouvelle taille choisie avec deux doigts
  */
 export function skin(svg, { read, size, changed }) {
-  const arm = svg.querySelector('#arm'), photo = svg.querySelector('#photo'), tattoo = svg.querySelector('#tattoo'), gauge = svg.querySelector('#gauge');
-  let pic = null, at = { x: ARM.w / 2, y: 84, a: 0 }, ends = null, zoom = 1, view = null;
+  const arm = svg.querySelector('#arm'), photo = svg.querySelector('#photo'), tattoo = svg.querySelector('#tattoo'), gauge = svg.querySelector('#gauge'), rings = svg.querySelector('#rings');
+  let pic = null, at = { x: ARM.w / 2, y: 84, a: 0 }, ends = null, zoom = 1, view = null, found = false;
   const now = () => pic || ARM;
 
   /** Le bras dessiné, élargi pour que le dessin tienne toujours en entier dans la vue. */
@@ -24,7 +24,7 @@ export function skin(svg, { read, size, changed }) {
     if (pic) view = [0, 0, w, h]; else if (!hold || !view) view = frame({ box, k }); // fixe tant qu'un doigt est posé
     svg.setAttribute('viewBox', view.join(' '));
     arm.style.display = pic ? 'none' : ''; photo.style.display = pic ? '' : 'none'; gauge.style.display = ends ? '' : 'none';
-    tattoo.style.display = ends ? 'none' : '';
+    tattoo.style.display = ends || found ? 'none' : '';
     tattoo.style.mixBlendMode = light ? 'normal' : 'multiply';
     tattoo.setAttribute('transform', `translate(${at.x} ${at.y}) rotate(${at.a}) scale(${s}) translate(${-(box[0] + box[2] / 2) * 100} ${-(box[1] + box[3] / 2) * 100})`);
     tattoo.querySelector('path').setAttribute('d', path);
@@ -54,7 +54,7 @@ export function skin(svg, { read, size, changed }) {
   };
   svg.addEventListener('pointerdown', (e) => {
     const q = spot(e);
-    if (!ends && touch.size > 1) return;
+    if (found || (!ends && touch.size > 1)) return;
     svg.setPointerCapture(e.pointerId);
     if (ends) { const d = ends.map(([x, y]) => Math.hypot(x - q[0], y - q[1])); hold = { end: d[0] < d[1] ? 0 : 1 }; return; }
     touch.set(e.pointerId, q); grab();
@@ -76,7 +76,7 @@ export function skin(svg, { read, size, changed }) {
   svg.addEventListener('pointercancel', lift);
   svg.addEventListener('keydown', (e) => {
     const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
-    if (!d || ends) return;
+    if (!d || ends || found) return;
     e.preventDefault();
     const [x, y] = keep(at.x + d[0] * now().w * 0.01, at.y + d[1] * now().w * 0.01);
     at = { ...at, x, y }; draw();
@@ -84,6 +84,7 @@ export function skin(svg, { read, size, changed }) {
 
   /** Charge une photo, réduite à 1600 points : assez net, et léger pour le téléphone. */
   async function load(file) {
+    trace();
     const url = URL.createObjectURL(file), img = new Image();
     img.src = url;
     try { await img.decode(); } catch { URL.revokeObjectURL(url); throw new Error('Cette photo ne s\'ouvre pas. Essaie un JPEG ou un PNG.'); }
@@ -123,12 +124,19 @@ export function skin(svg, { read, size, changed }) {
     const { box, k } = read(), s = k * pic.mm, a = (at.a * Math.PI) / 180, c = Math.cos(a) * s, d = Math.sin(a) * s;
     return { canvas: pic.canvas, s, a, to: (x, y) => { const u = x - box[0] - box[2] / 2, v = y - box[1] - box[3] / 2; return [at.x + u * c - v * d, at.y + u * d + v * c]; } };
   }
-  function clear() { pic = null; ends = null; at = { x: ARM.w / 2, y: 84, a: 0 }; draw(); }
+  /** Entoure les motifs reconnus sur la photo. Sans argument : les enlève. */
+  function trace(spots = []) {
+    found = spots.length > 0;
+    rings.innerHTML = spots.map(({ x, y, a, s }) => `<rect x="${-s / 2}" y="${-s / 2}" width="${s}" height="${s}" rx="${s * 0.08}" stroke-width="${s * 0.05}" transform="translate(${x} ${y}) rotate(${(a * 180) / Math.PI})"/>`).join('');
+    draw();
+  }
+  function clear() { rings.innerHTML = ''; found = false; pic = null; ends = null; at = { x: ARM.w / 2, y: 84, a: 0 }; draw(); }
 
   return {
-    draw, load, map, clear, gaugeOn, gaugeOff, picture,
+    draw, load, map, clear, trace, gaugeOn, gaugeOff, picture,
     turn: (a) => { at = { ...at, a }; draw(); },
     angle: () => Math.round((((at.a + 180) % 360) + 360) % 360 - 180),
+    light: (i) => [...rings.children].forEach((r, n) => r.classList.toggle('on', n === i)),
     size: () => read().cm * zoom,
     get photo() { return !!pic; }, get measuring() { return !!ends; },
   };

@@ -3,6 +3,9 @@ import { GRID, sift, drawPlate } from './plate.js';
 import { skin } from './skin.js';
 import { canFilm, film } from './video.js';
 import { decode as readInk, named, readable, tune, BEAT } from './read.js';
+import { read as readDots } from './dots.js';
+import { hunt } from './find.js';
+import * as vault from './vault.js';
 
 const $ = (id) => document.getElementById(id);
 const STORE = 'sable.v1', KEEP = 40, WINDOW = 20;
@@ -79,6 +82,7 @@ function syncControls() {
   const real = doc.p.plaque === 'fidele'; // la plaque fidèle ne se règle pas : ni finesse, ni symétrie choisies
   $('detail').disabled = $('symmetry-mixte').closest('fieldset').disabled = real;
   $('undo').disabled = !past.length;
+  $('scannable').textContent = doc.p.code ? 'Retirer les points' : 'Rendre scannable par tous';
 }
 
 /* ---------- État ---------- */
@@ -474,10 +478,19 @@ async function start(blob, song, me, id = '') {
     go(song.demo ? 'son' : 'dessin');
     fresh = true;
   }
+  if (doc.id !== 'demo' && blob.size < 40e6) vault.put(doc.id, blob).catch(() => {}); // sans place ou sans droit : le lien ou le fichier serviront
   audio.currentTime = doc.win[0];
   open();
   tell('');
 }
+/** Rend son audio à un motif enregistré : copie gardée sur l'appareil, sinon le lien d'origine. */
+const revive = (d) => guard(async (me) => {
+  const blob = await vault.get(d.id).catch(() => null);
+  if (me !== job) return;
+  if (blob) await start(blob, d.song, me, d.id);
+  else if (server && d.song.q) await fromLink(d.song.q, d.id);
+  else tell('Motif rouvert sans son. Réimporte le fichier pour changer le passage.', { hide: 5000 });
+});
 
 function open() {
   select(-1); lit = -1; calm = 1;
@@ -560,6 +573,7 @@ $('mine').onclick = () => {
     b.onclick = () => { $('lib').close(); reopen(d); };
     x.onclick = () => {
       try { localStorage.setItem(STORE, JSON.stringify(library().filter((o) => o.id !== d.id))); } catch { return; }
+      vault.prune(library().map((o) => o.id)).catch(() => {});
       row.remove();
       $('none').hidden = $('list').children.length > 0;
     };
@@ -580,18 +594,21 @@ function reopen({ at, ...d }) {
   fresh = true;
   open();
   $('go').disabled = false;
-  if (server && d.song.q) fromLink(d.song.q, d.id);
-  else tell('Motif rouvert sans son. Réimporte le fichier pour changer le passage.', { hide: 5000 });
+  revive(d);
 }
 
 /* ---------- Export ---------- */
 
+const SPACED = 3.8; // écart entre deux points du collier, en mm : en dessous, ils se toucheraient avec le temps
+const ROUND_ARM = 92; // largeur, en mm, au-delà de laquelle une photo de bras perd les bords du dessin
+
 function dims() {
   const s = E.realSize(art.box, doc.p.cm), f = (v) => (v / 10).toLocaleString('fr-FR', { maximumFractionDigits: 1 });
-  const n = E.sheets(s.w, s.h).count, lines = art.least / (E.AIR * doc.p.fine), need = E.busy(doc.tiles, doc.p), better = Math.ceil((doc.p.cm * need) / lines);
+  const n = E.sheets(s.w, s.h).count, lines = art.least / (E.AIR * doc.p.fine), need = E.busy(doc.tiles, doc.p), dots = SPACED / (art.gap || SPACED), better = Math.ceil(doc.p.cm * Math.max(need / lines, dots));
   $('dims').textContent = `Le dessin fera ${f(s.w)} × ${f(s.h)} cm, avec des traits d'au moins ${doc.p.fine.toFixed(1).replace('.', ',')} mm. PDF : la fiche et ${n} feuille${n > 1 ? 's' : ''} A4.`;
-  $('tight').hidden = $('snug').hidden = lines >= need;
-  $('tight').textContent = $('snug').textContent = `Trop petit : certains motifs font ${Math.round(art.least)} mm et perdent leur détail. ${better <= 80 ? `Vise ${better} cm, ou choisis moins de motifs.` : 'Choisis moins de motifs.'}`;
+  const small = lines < need || dots > 1, wide = doc.p.code && Math.min(s.w, s.h) > ROUND_ARM;
+  $('tight').hidden = $('snug').hidden = !small && !wide;
+  $('tight').textContent = $('snug').textContent = !small ? 'Plus de 9 cm de large : sur un bras, les points des bords partent sur les côtés et le scan peut rater. Sur le dos ou le torse, ça passe.' : `Trop petit : ${lines < need ? `certains motifs font ${Math.round(art.least)} mm et perdent leur détail` : 'les points se toucheraient'}. ${better <= 80 ? `Vise ${better} cm, ou choisis moins de motifs.` : 'Choisis moins de motifs.'}`;
 }
 for (const b of document.querySelectorAll('[data-export]')) b.onclick = () => { paint(); $('real').value = doc.p.cm; dims(); $('exp').showModal(); };
 $('real').oninput = () => {
@@ -720,10 +737,10 @@ $('legible').onclick = () => {
   const cm = Math.max(p.cm, Math.ceil((p.cm * E.busy(doc.tiles, p)) / lines));
   if (cm > 80) return tell(`Il faudrait ${cm} cm pour rester relisible. Choisis moins de motifs.`, { hide: 6000 });
   change({ p: { ...p, cm } });
-  tell(`Dessin relisible, à ${String(doc.p.cm).replace('.', ',')} cm. Une fois tatoué, ouvre Peau puis « Relire un tatouage ».`, { hide: 6000 });
+  tell(`Dessin relisible, à ${String(doc.p.cm).replace('.', ',')} cm. Une fois tatoué, ouvre Peau puis « Scanner un tatouage ».`, { hide: 6000 });
 };
 
-let frame = null, bell = null; // gabarit posé sur la photo ; son des notes relues
+let frame = null, bell = null, quest = null; // gabarit posé sur la photo ; son des notes ou de la chanson ; recherche en cours
 /** Gabarit : un cadre par motif, plus épais pour le premier. */
 function aim(patch) {
   const g = { layout: doc.p.layout, count: doc.tiles.length, cm: 12, ...frame, ...patch };
@@ -735,34 +752,136 @@ function aim(patch) {
   $('gl').querySelector(`[value=${g.layout}]`).checked = true;
   onSkin.draw();
 }
-function unring() { if (bell) { bell.ontimeupdate = null; bell.pause(); URL.revokeObjectURL(bell.src); } bell = null; $('ring').hidden = true; $('heard').textContent = ''; }
-function endRead() { unring(); frame = null; $('s-peau').classList.remove('reading'); $('turn').value = 0; $('turn-v').textContent = '0°'; onSkin.clear(); syncControls(); skinUI(); }
+function unring() { if (bell) { bell.ontimeupdate = bell.onpause = null; bell.pause(); URL.revokeObjectURL(bell.src); } bell = null; $('ring').hidden = true; $('heard').textContent = ''; }
+function endRead() { quest?.abort(); unring(); frame = null; $('s-peau').classList.remove('reading', 'seeking', 'known'); $('turn').value = 0; $('turn-v').textContent = '0°'; onSkin.clear(); syncControls(); skinUI(); }
 function sized(cm) { $('gs').value = cm; } // pas de centimètres : une photo n'a pas d'échelle
 $('gl').innerHTML = Object.entries(CONTROLS.p1[0].opts).map(([v, l]) => `<label><input type="radio" name="gl" value="${v}">${l}</label>`).join('');
 $('gl').onchange = (e) => { unring(); aim({ layout: e.target.value }); };
 $('gn').oninput = () => { unring(); aim({ count: Number($('gn').value) }); };
 $('gs').oninput = () => aim({ cm: Number($('gs').value) });
-$('reread').onclick = () => $('inkfile').click();
-$('unread').onclick = endRead;
+$('reread').onclick = $('scan').onclick = () => $('inkfile').click();
+$('unread').onclick = $('kshut').onclick = endRead;
+$('kno').onclick = () => { unring(); onSkin.trace(); $('s-peau').classList.remove('known'); };
 $('inkfile').onchange = async () => {
   const f = $('inkfile').files[0];
   $('inkfile').value = '';
   if (!f) return;
   try { await onSkin.load(f); } catch (e) { return tell(e.message, { hide: 6000 }); }
+  go('peau');
   onSkin.gaugeOff();
   $('s-peau').classList.add('reading');
   $('turn').value = 0; $('turn-v').textContent = '0°';
+  $('s-peau').classList.remove('known');
   unring(); aim({ cm: 13 }); skinUI();
+  await recognise();
 };
+/** La photo en niveaux d'encre : 1 = noir. */
+function inked({ canvas }) {
+  const { width: w, height: h } = canvas, d = canvas.getContext('2d').getImageData(0, 0, w, h).data;
+  return { a: Float32Array.from({ length: w * h }, (_, i) => 1 - (d[4 * i] * 0.3 + d[4 * i + 1] * 0.59 + d[4 * i + 2] * 0.11) / 255), w, h };
+}
+/** D'abord les points, lisibles par tous. Sinon, les motifs enregistrés sur cet appareil. */
+async function recognise() {
+  flush();
+  quest?.abort();
+  const { signal } = quest = new AbortController(), all = library(), place = $('s-peau').classList;
+  const found = (spots, d, code) => { $('heard').textContent = ''; onSkin.trace(spots); place.remove('seeking'); place.add('known'); return present(d, code, signal); };
+  place.add('seeking');
+  $('heard').textContent = 'Je cherche les points de la chanson…';
+  await new Promise((r) => setTimeout(r, 60)); // laisse le message s'afficher avant le calcul
+  if (signal.aborted) return;
+  const photo = inked(onSkin.map()), hit = readDots(photo);
+  if (hit) return found(hit.dots.map((o) => ({ ...o, a: 0, s: hit.step * 0.9 })), all.find((d) => d.p.code === hit.id), hit.id);
+  const say = (n) => { if (!signal.aborted) $('heard').textContent = `Pas de points. Je compare à tes motifs : ${n} sur ${all.length}…`; };
+  if (all.length) say(0);
+  const got = all.length ? await hunt(photo, all, say, signal) : null;
+  if (signal.aborted) return;
+  if (got) return found(got.spots, all[got.n], all[got.n].p.code);
+  place.remove('seeking');
+  $('heard').textContent = 'Je ne reconnais pas ce tatouage. Reprends la photo de plus près et bien en face, sans ombre ni reflet. S\'il est « relisible », pose les cadres pour lire ses notes.';
+}
+
+/* ---------- La vraie chanson ---------- */
+
+const apple = async (path, q) => (await (await fetch(`https://itunes.apple.com/${path}?` + new URLSearchParams(q))).json()).results.filter((s) => Number.isInteger(s.trackId) && s.trackName);
+/** song.link ouvre le morceau dans Spotify, Apple Music, Deezer, YouTube… */
+const linkOf = (code, q = '') => (code ? `https://song.link/i/${code}` : /https?:\/\/\S+/.test(q) ? 'https://song.link/' + q.match(/https?:\/\/\S+/)[0] : '');
+/** @param d motif enregistré ici, ou rien si on scanne le tatouage de quelqu'un d'autre */
+async function present(d, code, signal) {
+  const link = linkOf(code, d?.song.q), hear = $('khear'), name = $('kname');
+  $('klink').hidden = !link; if (link) $('klink').href = link;
+  hear.hidden = hear.disabled = true;
+  name.textContent = d ? `C'est « ${d.song.title} ». Dessin enregistré à ${String(d.p.cm).replace('.', ',')} cm.` : 'Chanson trouvée.';
+  if (!d) {
+    let song, off = false;
+    for (const country of ['FR', 'US']) song ||= (await apple('lookup', { id: code, country }).catch(() => { off = true; return []; }))[0];
+    if (signal.aborted) return;
+    if (song) name.textContent = `C'est « ${song.trackName} » de ${song.artistName}.`;
+    else if (!off) { name.textContent = 'Points lus, mais Apple ne connaît pas ce numéro. Reprends la photo de plus près et bien en face.'; $('klink').hidden = true; }
+    return;
+  }
+  let blob = await vault.get(d.id).catch(() => null);
+  if (!blob && server && d.song.q && !signal.aborted) {
+    hear.hidden = false; hear.textContent = 'Je récupère la chanson…';
+    try { blob = await (await api('audio?id=' + encodeURIComponent((await (await api('resolve?q=' + encodeURIComponent(d.song.q))).json()).id))).blob(); } catch { blob = null; }
+  }
+  if (signal.aborted || !$('s-peau').classList.contains('known')) return;
+  hear.hidden = !blob;
+  if (!blob) { if (!link) name.textContent += ' Le son n\'est plus sur cet appareil : réimporte le fichier.'; return; }
+  hear.disabled = false; hear.textContent = 'Écouter la chanson';
+  bell = new Audio(URL.createObjectURL(blob));
+  bell.onloadedmetadata = (e) => { e.target.currentTime = d.win[0]; };
+  bell.ontimeupdate = (e) => { const t = e.target.currentTime; onSkin.light(t > d.win[1] + 1 ? -1 : d.tiles.findLastIndex((x) => x.t <= t + 0.05)); };
+  bell.onplay = () => { hear.textContent = 'Pause'; };
+  bell.onpause = () => { hear.textContent = 'Écouter la chanson'; };
+}
+$('khear').onclick = () => {
+  if (!bell.paused) return bell.pause();
+  audio.pause();
+  bell.play().catch(() => tell('Le son n\'a pas pu démarrer. Touche encore « Écouter la chanson ».', { hide: 4000 }));
+};
+
+/* ---------- Rendre scannable ---------- */
+
+$('scannable').hidden = !!window.claude; // Claude bloque la recherche chez Apple
+$('scannable').onclick = () => {
+  if (doc.p.code) return change({ p: { ...doc.p, code: 0 } });
+  $('kq').value = doc.id === 'demo' ? '' : `${doc.song.title} ${doc.song.by}`.trim();
+  $('picks').textContent = '';
+  $('tie').showModal();
+};
+$('seek').onsubmit = async (e) => {
+  e.preventDefault();
+  const term = $('kq').value.trim();
+  if (!term) return;
+  $('kq').blur();
+  $('picks').textContent = 'Je cherche…';
+  let list;
+  try { list = await apple('search', { term, entity: 'song', limit: 5, country: 'FR' }); } catch { $('picks').textContent = 'La recherche ne répond pas. Vérifie ta connexion, puis réessaie.'; return; }
+  if (!list.length) { $('picks').textContent = 'Aucun titre trouvé. Écris le titre et l\'artiste.'; return; }
+  $('picks').replaceChildren(...list.map((s) => {
+    const b = document.createElement('button'), by = document.createElement('small');
+    b.textContent = s.trackName; by.textContent = [s.artistName, s.collectionName].filter(Boolean).join(' · '); b.append(by);
+    b.onclick = () => { $('tie').close(); engrave(s); };
+    return b;
+  }));
+};
+/** Ajoute les points, et agrandit le dessin s'ils seraient trop serrés. */
+function engrave({ trackId, trackName }) {
+  let p = { ...doc.p, code: trackId };
+  for (let gap = 0; (gap = E.compose(doc.tiles, p).gap) < SPACED && p.cm < 80;) p = { ...p, cm: Math.max(p.cm + 0.5, Math.ceil((2 * p.cm * SPACED) / gap) / 2) };
+  const grown = p.cm > doc.p.cm;
+  change({ p });
+  tell(`Points de « ${trackName} » ajoutés.${grown ? ` Dessin agrandi à ${String(p.cm).replace('.', ',')} cm pour les espacer.` : ''}`, { hide: 6000 });
+}
 $('decode').onclick = async () => {
   unring();
   $('decode').disabled = true; $('heard').textContent = 'Je compare chaque motif aux figures de la plaque…';
   await new Promise((r) => setTimeout(r, 60)); // laisse le message s'afficher avant le calcul
   $('decode').disabled = false;
   if (!frame) return; // fermé entre-temps
-  const { canvas, s, a, to } = onSkin.map(), { width: w, height: h } = canvas, d = canvas.getContext('2d').getImageData(0, 0, w, h).data;
-  const dark = Float32Array.from({ length: w * h }, (_, i) => 1 - (d[4 * i] * 0.3 + d[4 * i + 1] * 0.59 + d[4 * i + 2] * 0.11) / 255);
-  const got = readInk({ a: dark, w, h }, frame.spots.map((o) => { const [x, y] = to(o.x, o.y); return { x, y, a: a + o.a, s: s * o.s }; }));
+  const { canvas, s, a, to } = onSkin.map();
+  const got = readInk(inked({ canvas }), frame.spots.map((o) => { const [x, y] = to(o.x, o.y); return { x, y, a: a + o.a, s: s * o.s }; }));
   const sure = got.filter((g) => g.sure).length;
   if (!readable(got)) { $('heard').textContent = 'Je ne reconnais pas ces motifs. Vérifie le nombre et la position des cadres. Le dessin doit avoir été fait avec « Rendre relisible ».'; return; }
   $('heard').innerHTML = got.map((g) => `<span>${named(g.midi)}${g.sure ? '' : ' ?'}</span>`).join(' ') + (sure < got.length ? '<small>« ? » : note incertaine</small>' : '');
@@ -782,6 +901,7 @@ if (location.hostname.endsWith('github.io')) {
 }
 
 async function boot() {
+  vault.prune(library().map((o) => o.id)).catch(() => {});
   const pcm = E.demoSong(), demo = () => guard((me) => start(new Blob([E.toWAV(pcm)], { type: 'audio/wav' }), { title: 'Exemple', by: 'Ajoute ta chanson', q: '', demo: true }, me));
   const last = library()[0], u = new URLSearchParams(location.search).get('u');
   if (last && !u) { doc = { ...last, p: { ...E.DEFAULTS, ...last.p } }; delete doc.at; go('dessin'); open(); } else await demo();
@@ -789,10 +909,11 @@ async function boot() {
   server = await ready;
   if (!window.claude && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   $('bylink').hidden = !server;
+  $('nolink').hidden = server;
   $('pickfile').classList.toggle('main', !server);
-  if (server) $('data').textContent = 'Un lien passe par ton serveur, qui récupère le son. Le reste ne quitte pas ton appareil : fichiers, photos et dessins. La police d\'écriture vient de Google Fonts, qui reçoit ton adresse IP.';
+  if (server) $('data').textContent = 'Un lien passe par ton serveur, qui récupère le son. Le reste ne quitte pas ton appareil : fichiers, photos et dessins. Pour les points, le titre cherché ou le numéro scanné est envoyé à Apple. La police d\'écriture vient de Google Fonts, qui reçoit ton adresse IP.';
   if (job !== before) return; // on a déjà lancé autre chose entre-temps
   if (u && server) { $('q').value = u; history.replaceState(null, '', location.pathname); fromLink(u); }
-  else if (last && server && last.song.q && !u) fromLink(last.song.q, last.id);
+  else if (last && !u) revive(last);
 }
 boot();

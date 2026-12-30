@@ -116,16 +116,23 @@ input[type=range]::-moz-range-thumb{width:24px;height:24px;border-radius:50%;bac
 #skin:focus:not(:focus-visible){outline:none}
 #skin:focus-visible{outline-offset:-3px}
 #tattoo path{opacity:.9}
+#rings rect{fill:none;stroke:var(--violet)}#rings .on{fill:#4a35d655}
 #gauge line{stroke:var(--violet)}
 #gauge circle{fill:#4a35d633;stroke:var(--violet)}
 #p4 .sl,.sl.turn{grid-template-columns:52px minmax(0,1fr) 62px}
-#s-peau:not(.reading) #reader,.reading #p4,.reading #snug,.reading #shots,.reading #hint,.reading #prepare,.reading #reread{display:none}
+#s-peau:not(.reading) #reader,.reading #p4,.reading #snug,.reading #shots,.reading #hint,.reading #prepare,.reading #scannable,.reading #reread{display:none}
 .reading #place{order:1}.reading #reader{order:2;display:contents}
 #reader>*{order:3}
 #heard span{display:inline-block;padding:2px 6px;border-radius:4px}
 #heard .on{background:var(--violet);color:#fff}
 #heard small{display:block;font-size:13px;color:var(--dim)}
 #heard:empty{display:none}
+.seeking #reader>:not(#heard):not(.row),.seeking #decode,.seeking #place,.known #place,.known #reader,#s-peau:not(.known) #match{display:none}
+.seeking #tattoo{visibility:hidden}
+#match{display:contents}#match>*{order:2}
+#match a{display:grid;place-items:center;min-height:48px;padding:0 16px;border-radius:6px;background:var(--ink);color:var(--paper);font-weight:600;text-decoration:none}
+#seek{display:flex;gap:8px;margin:12px 0}#seek .field{flex:1;width:auto;min-width:0}
+#picks button{display:block;width:100%;margin-bottom:6px;padding:8px 12px;text-align:left}#picks small{display:block;color:var(--dim)}
 .field{width:92px;height:44px;padding:0 10px;border:1px solid var(--line);border-radius:6px;background:var(--paper);font-size:16px}
 .warn{color:var(--violet)}
 
@@ -207,6 +214,8 @@ dialog button.main{width:100%}
         <button class="main" id="go">Créer</button>
       </form>
       <button id="pickfile">Choisir un fichier audio</button>
+      <button class="bare link" id="scan">Scanner un tatouage</button>
+      <p class="dim" id="nolink" hidden>Ici, importe un fichier audio. Les liens Spotify et YouTube ne sont pas pris en charge.</p>
       <input id="file" type="file" accept="audio/*,video/*,.mp3,.m4a,.wav,.flac,.ogg" hidden>
     </div>
     <div class="look"><button id="plaque" aria-label="Plaque vibrante en plein écran"><canvas id="sand" width="300" height="300"></canvas><svg class="i" viewBox="0 0 24 24"><path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5"/></svg></button></div>
@@ -252,6 +261,7 @@ dialog button.main{width:100%}
         <g id="arm"><path d="M50-900V-60C45-10 46 40 56 100c5 28 13 48 13 70 0 12-6 17-14 26-11 13-20 27-27 44-3 8 5 14 11 8 8-8 14-17 21-22 1 22 0 48-1 74h82c1-34 3-66-1-94-2-14-9-20-9-34 0-22 9-44 14-72 10-58 11-110 6-160z" fill="url(#tone)"/><path d="M70 170c18 5 42 5 60 0M70 175c18 5 42 5 60 0M62 216c8-12 22-20 34-22" fill="none" stroke="#8d5a3b" stroke-width=".8" stroke-linecap="round" opacity=".5"/></g>
         <image id="photo"/>
         <g id="tattoo"><rect fill="transparent"/><path/></g>
+        <g id="rings"></g>
         <g id="gauge"><line/><circle/><circle/></g>
       </svg>
     </div>
@@ -269,9 +279,17 @@ dialog button.main{width:100%}
       <p class="dim" id="hint">Pour une taille juste, pose une carte de transport (8,5 cm) sur ta peau avant la photo.</p>
       <div class="row" id="shots"><button id="pickphoto">Prendre ma photo</button><button id="regauge" hidden>Échelle</button><button id="keepshot" hidden>Garder l'image</button></div>
       <input id="photofile" type="file" accept="image/*" hidden>
+      <button id="scannable">Rendre scannable par tous</button>
       <button class="main" id="prepare" data-export>Préparer pour mon tatoueur</button>
-      <button class="bare link" id="reread">Relire un tatouage</button>
+      <button class="bare link" id="reread">Scanner un tatouage</button>
       <input id="inkfile" type="file" accept="image/*" hidden>
+      <div id="match">
+        <p id="kname" role="status"></p>
+        <button class="main" id="khear">Écouter la chanson</button>
+        <a id="klink" target="_blank" rel="noopener">Ouvrir dans Spotify, Apple Music…</a>
+        <button id="kshut">Fermer</button>
+        <button class="bare link" id="kno">Ce n'est pas la bonne ? Lire les notes</button>
+      </div>
       <div id="reader">
         <p>Avec un dessin « relisible », pose un cadre sur chaque motif. Le cadre épais va sur le premier.</p>
         <div class="opts" id="gl" role="radiogroup" aria-label="Disposition du tatouage"></div>
@@ -304,6 +322,13 @@ dialog button.main{width:100%}
   <div class="row"><button data-as="png">Image PNG</button><button data-as="svg">SVG à retoucher</button><button id="tofilm">Vidéo 9:16</button></div>
 </dialog>
 
+<dialog id="tie" aria-labelledby="tieh">
+  <div class="bar"><h2 id="tieh">Quelle chanson ?</h2><button class="bare" data-close>Fermer</button></div>
+  <p>Sable entoure le dessin de 64 points qui portent le numéro de la chanson. N'importe qui pourra photographier le tatouage dans Sable et l'écouter.</p>
+  <form id="seek"><input class="field" id="kq" type="search" enterkeyhint="search" autocomplete="off" aria-label="Titre et artiste"><button>Chercher</button></form>
+  <div id="picks" role="status"></div>
+</dialog>
+
 <dialog id="lib" aria-labelledby="libh">
   <div class="bar"><h2 id="libh">Mes motifs</h2><button class="bare" data-close>Fermer</button></div>
   <p id="none" class="dim">Tes motifs s'enregistrent ici tout seuls, sur cet appareil.</p>
@@ -314,12 +339,13 @@ dialog button.main{width:100%}
   <div class="bar"><h2 id="infoh">Comment ça marche</h2><button class="bare" data-close>Fermer</button></div>
   <p>Au 18<sup>e</sup> siècle, Ernst Chladni versait du sable sur une plaque et la faisait vibrer : le sable dessinait des figures. Sable calcule ces figures à partir de ta chanson, note par note, puis les relie à l'encre.</p>
   <p>C'est une interprétation : par défaut, les figures sont arrangées pour rester denses et lisibles. Le réglage « Plaque fidèle » montre celles d'une plaque d'acier simulée, sans retouche.</p>
-  <h3>Relire le tatouage</h3>
-  <p>Un dessin « relisible » garde une note par motif. Sable peut les retrouver sur une photo et les jouer, avec parfois une erreur. Le rythme, la voix et les instruments ne sont pas dans le dessin.</p>
+  <h3>Scanner le tatouage</h3>
+  <p>Avec « Rendre scannable par tous », des points autour du dessin portent le numéro de la chanson. N'importe qui photographie le tatouage ici, de près et bien en face, puis ouvre la chanson dans son appli de musique.</p>
+  <p>Sans les points, Sable compare la photo aux motifs enregistrés sur cet appareil. Un dessin « relisible » garde aussi une note par motif, que Sable peut jouer avec parfois une erreur.</p>
   <h3>Avant de tatouer</h3>
   <p>Garde le fichier exporté : c'est lui, ton dessin. Fais valider la taille et la finesse par ton tatoueur.</p>
   <h3>Tes données</h3>
-  <p id="data">Tes sons, tes photos et tes dessins restent sur ton appareil. Il n'y a ni compte ni mesure d'audience. La police d'écriture vient de Google Fonts, qui reçoit ton adresse IP.</p>
+  <p id="data">Tes sons, tes photos et tes dessins restent sur ton appareil. Il n'y a ni compte ni mesure d'audience. Pour les points, le titre cherché ou le numéro scanné est envoyé à Apple. La police d'écriture vient de Google Fonts, qui reçoit ton adresse IP.</p>
   <p id="legal" hidden></p>
 </dialog>
 
